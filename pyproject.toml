@@ -1,6 +1,6 @@
 [project]
 name = "baskd"
-version = "0.3.0"
+version = "0.4.0"
 description = "BASK'D: a small calendar service (FastAPI) backed by a real calendar provider (Google Calendar)."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -27,7 +27,12 @@ dependencies = [
     "opentelemetry-api>=1.27",
     "opentelemetry-sdk>=1.27",
     "opentelemetry-exporter-gcp-trace>=1.7",
+    "anthropic>=1.0",
 ]
+
+[project.scripts]
+# The Level 2 interface: a terminal client for the API and agent services (src/prepd).
+prepd = "prepd.cli:main"
 
 [dependency-groups]
 dev = [
@@ -43,7 +48,7 @@ requires = ["hatchling>=1.24"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/baskd"]
+packages = ["src/baskd", "src/prepd"]
 
 [tool.uv]
 # The lockfile (uv.lock) pins every dependency exactly; `uv sync --locked` reproduces it.
@@ -76,7 +81,7 @@ addopts = "-ra --strict-markers"
 filterwarnings = ["error::DeprecationWarning:baskd.*"]
 
 [tool.coverage.run]
-source = ["baskd"]
+source = ["baskd", "prepd"]
 branch = true
 
 [tool.coverage.report]
@@ -99,7 +104,7 @@ ignore = ["RUF012"]
 python_version = "3.12"
 strict = true
 mypy_path = "src"
-packages = ["baskd"]
+packages = ["baskd", "prepd"]
 warn_unreachable = true
 
 [[tool.mypy.overrides]]

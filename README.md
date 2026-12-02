@@ -72,6 +72,72 @@ uv run uvicorn baskd.app:create_app --factory --reload
 `make help` lists shortcuts (`make test`, `make lint`, `make typecheck`, `make check`, `make run`,
 `make demo`); every target is a one-line `uv` command you can also run directly.
 
+## Prepd: the meeting-prep agent (HW3 Milestone 2)
+
+Prepd turns "set up sprint planning next Tuesday at 10" into a calendar event, an agenda in
+cloud storage and a prep issue, **after you approve the exact changes**. Brief:
+[`docs/product/BRIEF.md`](docs/product/BRIEF.md); design: [DESIGN.md](DESIGN.md#hw3-milestone-2-prepd).
+
+**Try the deployed product** (no server to run): ask the team for a Prepd access key, then
+
+```bash
+git clone https://github.com/samthropic/BASKD.git && cd BASKD && uv sync --locked
+export PREPD_AGENT_URL=https://baskd-agent-2h3zmmmvma-ue.a.run.app PREPD_KEY=<your key>
+uv run prepd ask "What meetings do I have next week?"
+uv run prepd ask "Set up a 30-minute retro next Friday at 2pm about launch feedback"
+uv run prepd approve <proposal id>     # shows the exact changes first
+```
+
+The deployed agent writes to the team's shared test accounts (Google Calendar, Dropbox,
+Trello); every user sees the same calendar (Level 4 is not done).
+
+Three pieces: the `prepd` CLI ([`src/prepd`](src/prepd/README.md)), the agent service
+(`src/baskd/agent`, a separate FastAPI app with its own SQLite store), and the API service
+above, which is the only thing that talks to the providers.
+
+```bash
+uv sync --locked
+# 1. the API service (in-memory calendar, storage and issues)
+BASKD_PROVIDER=memory uv run uvicorn baskd.app:create_app --factory --port 8000
+# 2. an access key: prints the key for you and the entry for the service
+uv run python -m baskd.agent.keys "$USER"
+# 3. the agent service (needs a Claude API key for the model)
+BASKD_AGENT_KEYS="<entry from step 2>" BASKD_AGENT_ANTHROPIC_API_KEY=sk-ant-... \
+  uv run uvicorn baskd.agent.app:create_agent_app --factory --port 8100
+# 4. use it
+export PREPD_KEY=<key from step 2>
+uv run prepd ask "set up sprint planning on Tuesday at 10am, 30 minutes, agenda: goals, risks"
+uv run prepd approve <proposal id>        # shows the exact changes, then runs them
+uv run prepd prep --title ... --start ... --end ... --agenda ...   # no agent, no model
+```
+
+| Agent service route | What it does |
+| --- | --- |
+| `POST /v1/conversations` | Start a conversation (201 `{"id"}`) |
+| `POST /v1/conversations/{id}/messages` `{"text"}` | One turn: `status` is `answered`, `needs_input`, `needs_approval` (with the `proposal`) or `stopped` |
+| `GET /v1/proposals/{id}` | A proposal: `status`, `changes`, `payload`, `payload_hash`, `outcome` |
+| `POST /v1/proposals/{id}/approve` `{"payload_hash"}` | Run that exact version once; returns the outcome per step |
+| `POST /v1/proposals/{id}/reject` | Reject it |
+| `POST /v1/conversations/{id}/cancel` | Stop the conversation: pending proposals become `cancelled`, an in-flight turn stops before its next action, and no new turns start. Changes already made stay; cancelling does not undo them (`prepd cancel <conversation id>`) |
+
+Every route but `/health` needs `Authorization: Bearer <access key>`; the service stores only
+SHA-256 hashes of keys. Errors use the envelope below with codes `unauthorized` (401),
+`not_found` (404, also for another user's ids), `proposal_changed`, `proposal_not_pending` and
+`conversation_cancelled` and `event_exists` (409), `model_unavailable`, `agent_disabled`,
+`writes_disabled` and `calendar_check_failed` (503).
+
+Agent settings (`BASKD_AGENT_*`): `KEYS`, `ANTHROPIC_API_KEY`, `MODEL` (default
+`claude-opus-5-5`, with server-side fallbacks on), `EFFORT`, `API_URL`, `API_AUDIENCE` (on Cloud
+Run: call the private API with an identity token), `DB_PATH`, `MAX_MODEL_CALLS` (6),
+`MAX_TOOL_CALLS` (8), `TIMEOUT_SECONDS` (90), `PROPOSAL_TTL_MINUTES` (30), `DISABLE_AGENT`
+(stop new model turns), `DISABLE_WRITES` (refuse approvals; nothing is written). Without
+`uv sync` activating the environment, run the CLI as `uv run prepd ...`.
+
+**Known limitations:** one shared developer account per vertical (every user's meetings land
+in the same calendar, Dropbox and Trello board; Level 4 is not done); agent state is SQLite on
+one instance; no web interface; the model path is evaluated only when a model key is
+configured.
+
 ## The API
 
 Interactive docs at `/docs`, OpenAPI JSON at `/openapi.json`. The service is bound to **one**
