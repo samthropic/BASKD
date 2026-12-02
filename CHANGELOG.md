@@ -6,7 +6,19 @@ Release notes on GitHub are built from the matching section here.
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+- The agent service keeps its state (conversations, pending proposals, run records) in
+  PostgreSQL when `BASKD_AGENT_DATABASE_URL` is set; deployed, that is a Cloud SQL instance, so
+  pending proposals survive restarts and scale-to-zero. SQLite stays the default for local runs
+  and tests. Store writes that span several statements now roll back together on failure.
+- The agent service gets a longer startup probe, startup CPU boost and 1 GiB of memory: the
+  default 30-second probe window failed two rollouts on Dec 2.
+
+### Added
+- `psycopg[binary]` dependency; Terraform for the agent's Cloud SQL instance, database, user
+  and database-URL secret (`agent_database`, `agent_database_tier`; setup in
+  `infra/README.md` "Agent database"). CI's unit-test job starts a PostgreSQL service so the
+  store's contract runs against both databases.
 
 ## [0.4.0] - 2026-12-02
 

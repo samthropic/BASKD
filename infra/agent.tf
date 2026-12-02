@@ -27,6 +27,18 @@ variable "agent_keys" {
   default     = ""
 }
 
+variable "agent_database" {
+  description = "Give the agent service its Cloud SQL database (BASKD_AGENT_DATABASE_URL). Set true only after the database-url secret has a version (infra/README.md); false keeps SQLite on the instance."
+  type        = bool
+  default     = false
+}
+
+variable "agent_database_tier" {
+  description = "Cloud SQL machine type for the agent's database."
+  type        = string
+  default     = "db-f1-micro"
+}
+
 variable "agent_model" {
   description = "Claude model the agent uses."
   type        = string
@@ -36,6 +48,91 @@ variable "agent_model" {
 locals {
   agent_name = "${local.name}-agent"
   agent_on   = var.agent_image != null && var.image != null
+  agent_db   = local.agent_on && var.agent_database
+}
+
+# The agent's state (conversations, pending proposals, run records) lives in Cloud SQL so it
+# survives restarts and scale-to-zero. Created with the agent service; the service uses it once
+# `agent_database` is true. The password never passes through Terraform: it is set with
+# `gcloud sql users set-password` and stored, inside the connection URL, in the secret below
+# (infra/README.md "Agent database").
+resource "google_project_service" "sqladmin" {
+  service            = "sqladmin.googleapis.com"
+  disable_on_destroy = false
+}
+
+resource "google_sql_database_instance" "agent" {
+  count = local.agent_on ? 1 : 0
+
+  name             = "${local.name}-agent"
+  database_version = "POSTGRES_16"
+  region           = var.region
+  # The data is users' pending work; removing it takes a deliberate change (teardown steps).
+  deletion_protection = true
+
+  settings {
+    tier              = var.agent_database_tier
+    edition           = "ENTERPRISE"
+    availability_type = "ZONAL"
+    disk_size         = 10
+    disk_autoresize   = false
+
+    # Public IP with no authorised networks: only the Cloud SQL connector (IAM-checked,
+    # encrypted) can reach it, which is how Cloud Run connects.
+    ip_configuration {
+      ipv4_enabled = true
+      ssl_mode     = "ENCRYPTED_ONLY"
+    }
+
+    backup_configuration {
+      enabled    = true
+      start_time = "08:00"
+    }
+  }
+
+  depends_on = [google_project_service.sqladmin]
+}
+
+resource "google_sql_database" "agent" {
+  count = local.agent_on ? 1 : 0
+
+  name     = "prepd"
+  instance = google_sql_database_instance.agent[0].name
+}
+
+resource "google_sql_user" "agent" {
+  count = local.agent_on ? 1 : 0
+
+  name     = "prepd"
+  instance = google_sql_database_instance.agent[0].name
+
+  # Set out of band (README); Terraform must not reset or store it.
+  lifecycle {
+    ignore_changes = [password]
+  }
+}
+
+resource "google_secret_manager_secret" "agent_database_url" {
+  secret_id = "${local.name}-agent-database-url"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_iam_member" "agent_reads_database_url" {
+  secret_id = google_secret_manager_secret.agent_database_url.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.agent.email}"
+}
+
+# Lets the agent's identity open connections through the Cloud SQL connector.
+resource "google_project_iam_member" "agent_sql_client" {
+  project = var.project_id
+  role    = "roles/cloudsql.client"
+  member  = "serviceAccount:${google_service_account.agent.email}"
 }
 
 resource "google_service_account" "agent" {
@@ -89,11 +186,22 @@ resource "google_cloud_run_v2_service" "agent" {
     # A turn can take several model calls; the app stops itself at BASKD_AGENT_TIMEOUT_SECONDS.
     timeout = "180s"
 
-    # Agent state is SQLite on the instance's disk: one instance, so every request sees the
-    # same state. A new instance starts empty (known limitation, DESIGN.md P4).
+    # One instance: approvals take an in-process lock as well as the database's
+    # compare-and-set. Without the database (agent_database = false) state is SQLite on the
+    # instance and a new instance starts empty.
     scaling {
       min_instance_count = 0
       max_instance_count = 1
+    }
+
+    dynamic "volumes" {
+      for_each = local.agent_db ? [1] : []
+      content {
+        name = "cloudsql"
+        cloud_sql_instance {
+          instances = [google_sql_database_instance.agent[0].connection_name]
+        }
+      }
     }
 
     containers {
@@ -105,6 +213,24 @@ resource "google_cloud_run_v2_service" "agent" {
 
       ports {
         container_port = 8000
+      }
+
+      # Importing the model SDK and the provider clients is slow on a throttled CPU; the
+      # default 30 s probe window failed two rollouts on Dec 2. Boost CPU while starting.
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "1Gi"
+        }
+        startup_cpu_boost = true
+      }
+
+      dynamic "volume_mounts" {
+        for_each = local.agent_db ? [1] : []
+        content {
+          name       = "cloudsql"
+          mount_path = "/cloudsql"
+        }
       }
 
       env {
@@ -119,6 +245,19 @@ resource "google_cloud_run_v2_service" "agent" {
       env {
         name  = "BASKD_AGENT_DB_PATH"
         value = "/tmp/prepd.sqlite3"
+      }
+      dynamic "env" {
+        for_each = local.agent_db ? [1] : []
+        content {
+          # postgresql://prepd:<password>@/prepd?host=/cloudsql/<connection name>
+          name = "BASKD_AGENT_DATABASE_URL"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.agent_database_url.secret_id
+              version = "latest"
+            }
+          }
+        }
       }
       env {
         name  = "BASKD_AGENT_KEYS"
@@ -142,11 +281,18 @@ resource "google_cloud_run_v2_service" "agent" {
         http_get {
           path = "/health"
         }
+        period_seconds    = 5
+        timeout_seconds   = 3
+        failure_threshold = 24
       }
     }
   }
 
-  depends_on = [google_secret_manager_secret_iam_member.agent_reads_model_key]
+  depends_on = [
+    google_secret_manager_secret_iam_member.agent_reads_model_key,
+    google_secret_manager_secret_iam_member.agent_reads_database_url,
+    google_project_iam_member.agent_sql_client,
+  ]
 }
 
 # Reachable by anyone on the internet; every route except /health requires a Prepd access key.
@@ -162,6 +308,11 @@ resource "google_cloud_run_v2_service_iam_member" "agent_public" {
 output "agent_url" {
   description = "The Prepd agent service (PREPD_AGENT_URL)."
   value       = local.agent_on ? google_cloud_run_v2_service.agent[0].uri : null
+}
+
+output "agent_database_connection_name" {
+  description = "Cloud SQL connection name for BASKD_AGENT_DATABASE_URL's host=/cloudsql/<this>."
+  value       = local.agent_on ? google_sql_database_instance.agent[0].connection_name : null
 }
 
 output "agent_model_key_secret" {

@@ -244,6 +244,30 @@ terraform init -reconfigure -backend-config="bucket=baskd-calendar-tfstate" \
 terraform plan -var-file=staging.tfvars -out=tfplan && terraform apply tfplan
 ```
 
+## Agent database (Cloud SQL, HW3)
+
+The Prepd agent keeps conversations, pending proposals and run records in a small Cloud SQL
+PostgreSQL instance (`baskd-agent`, `db-f1-micro`, about $9/month), so they survive restarts
+and scale-to-zero. Terraform creates the instance, the `prepd` database and user, and an empty
+secret; the password never passes through Terraform. Once, after the first apply that creates
+them:
+
+```bash
+CONN=$(terraform output -raw agent_database_connection_name)
+PW=$(openssl rand -hex 24)
+gcloud sql users set-password prepd --instance=baskd-agent --password="$PW"
+printf 'postgresql://prepd:%s@/prepd?host=/cloudsql/%s' "$PW" "$CONN" \
+  | gcloud secrets versions add baskd-agent-database-url --data-file=-
+unset PW
+```
+
+Then set `agent_database = true` in `prod.tfvars` and apply. The service mounts the Cloud SQL
+socket at `/cloudsql` and reads the URL from the secret; the tables are created on start.
+Rotating the password is the same three commands followed by a new revision
+(`gcloud run services update baskd-agent --region us-east1` picks up the `latest` version).
+With `agent_database = false` the service falls back to SQLite on the instance (state lost on
+a new instance).
+
 ## Teardown
 
 For each environment you created, re-init with its prefix and destroy:
@@ -260,6 +284,10 @@ Google keeps a deleted workload identity pool for 30 days and its id cannot be r
 time. So a `destroy` followed by an `apply` within 30 days fails on `baskd-github` (or
 `baskd-staging-github`). Restore the pool instead of recreating it, then apply again:
 `gcloud iam workload-identity-pools undelete baskd-github --location=global`.
+
+The agent's Cloud SQL instance has deletion protection, because it holds users' pending
+work. To remove it, first set `deletion_protection = false` on
+`google_sql_database_instance.agent` and apply, then destroy.
 
 Left behind on purpose:
 

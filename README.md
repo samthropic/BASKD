@@ -92,7 +92,7 @@ The deployed agent writes to the team's shared test accounts (Google Calendar, D
 Trello); every user sees the same calendar (Level 4 is not done).
 
 Three pieces: the `prepd` CLI ([`src/prepd`](src/prepd/README.md)), the agent service
-(`src/baskd/agent`, a separate FastAPI app with its own SQLite store), and the API service
+(`src/baskd/agent`, a separate FastAPI app with its own database: PostgreSQL when deployed, SQLite locally), and the API service
 above, which is the only thing that talks to the providers.
 
 ```bash
@@ -128,14 +128,14 @@ SHA-256 hashes of keys. Errors use the envelope below with codes `unauthorized` 
 
 Agent settings (`BASKD_AGENT_*`): `KEYS`, `ANTHROPIC_API_KEY`, `MODEL` (default
 `claude-opus-5-5`, with server-side fallbacks on), `EFFORT`, `API_URL`, `API_AUDIENCE` (on Cloud
-Run: call the private API with an identity token), `DB_PATH`, `MAX_MODEL_CALLS` (6),
+Run: call the private API with an identity token), `DB_PATH`, `DATABASE_URL` (a
+`postgresql://` URL; wins over `DB_PATH`), `MAX_MODEL_CALLS` (6),
 `MAX_TOOL_CALLS` (8), `TIMEOUT_SECONDS` (90), `PROPOSAL_TTL_MINUTES` (30), `DISABLE_AGENT`
 (stop new model turns), `DISABLE_WRITES` (refuse approvals; nothing is written). Without
 `uv sync` activating the environment, run the CLI as `uv run prepd ...`.
 
 **Known limitations:** one shared developer account per vertical (every user's meetings land
-in the same calendar, Dropbox and Trello board; Level 4 is not done); agent state is SQLite on
-one instance; no web interface; the model path is evaluated only when a model key is
+in the same calendar, Dropbox and Trello board; Level 4 is not done); the agent service runs one instance; no web interface; the model path is evaluated only when a model key is
 configured.
 
 ## The API

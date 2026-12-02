@@ -1,12 +1,14 @@
-"""The agent service's database: conversations, proposals and run records (SQLite).
+"""The agent service's database: conversations, proposals and run records.
 
 The service keeps no state in memory between requests; everything a later request needs is
 here. Every query is parameterised and every read that returns user data is filtered by the
-owning user id. ``claim`` is a compare-and-set, so a proposal can be executed only once even
-when two approvals race.
+owning user id. ``transition`` is a compare-and-set, so a proposal can be executed only once
+even when two approvals race.
 
-SQLite keeps the MVP to one file. The deployed service runs one instance, so the file lives as
-long as that instance does; moving to Postgres changes this module only.
+Two backends run the same SQL: PostgreSQL when the location is a ``postgresql://`` URL (the
+deployed service, Cloud SQL, so state survives restarts and scale-to-zero), and SQLite for a
+file path or ``:memory:`` (tests and local runs). Statements are written with ``?``
+placeholders and portable syntax only (``ON CONFLICT DO NOTHING``, ``COALESCE``).
 """
 
 from __future__ import annotations
@@ -15,7 +17,8 @@ import json
 import sqlite3
 import threading
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -58,12 +61,71 @@ class Proposal:
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
+class _Connection:
+    """One autocommit connection to SQLite or PostgreSQL behind the same small interface.
+
+    Callers hold ``Store._lock``; this class does no locking of its own. A PostgreSQL
+    connection that broke (Cloud SQL restarts, idle timeouts) is reopened before the next
+    statement; a statement that fails mid-flight is not retried.
+    """
+
+    def __init__(self, location: str) -> None:
+        self._location = location
+        self.postgres = location.startswith(("postgresql://", "postgres://"))
+        self._conn: Any = None
+        self._open()
+
+    def _open(self) -> None:
+        if self.postgres:
+            import psycopg  # only the deployed service needs the driver
+
+            self._conn = psycopg.connect(self._location, autocommit=True)
+        else:
+            self._conn = sqlite3.connect(
+                self._location, check_same_thread=False, isolation_level=None
+            )
+
+    def _sql(self, sql: str) -> str:
+        return sql.replace("?", "%s") if self.postgres else sql
+
+    def _ready(self) -> Any:
+        if self.postgres and (self._conn.closed or self._conn.broken):
+            self._open()
+        return self._conn
+
+    def execute(self, sql: str, params: Sequence[Any] = ()) -> Any:
+        return self._ready().execute(self._sql(sql), tuple(params))
+
+    def executemany(self, sql: str, rows: Sequence[Sequence[Any]]) -> None:
+        conn = self._ready()
+        if self.postgres:
+            with conn.cursor() as cur:
+                cur.executemany(self._sql(sql), rows)
+        else:
+            conn.executemany(sql, rows)
+
+
 class Store:
-    def __init__(self, path: str = ":memory:") -> None:
-        self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+    def __init__(self, location: str = ":memory:") -> None:
+        """``location``: a ``postgresql://`` URL, a SQLite file path, or ``:memory:``."""
+        self._db = _Connection(location)
         self._lock = threading.Lock()
         with self._lock:
-            self._db.executescript(_SCHEMA)
+            for statement in _SCHEMA.split(";"):
+                if statement.strip():
+                    self._db.execute(statement)
+
+    @contextmanager
+    def _transaction(self) -> Iterator[_Connection]:
+        """Hold the lock and run the block in one transaction; roll back if it raises."""
+        with self._lock:
+            self._db.execute("BEGIN")
+            try:
+                yield self._db
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+            self._db.execute("COMMIT")
 
     # Conversations -----------------------------------------------------------------------
 
@@ -85,13 +147,13 @@ class Store:
         return [json.loads(r[0]) for r in rows]
 
     def append(self, conversation_id: str, messages: Sequence[Message]) -> None:
-        with self._lock:
-            row = self._db.execute(
+        with self._transaction() as db:
+            row = db.execute(
                 "SELECT COALESCE(MAX(seq), -1) FROM messages WHERE conversation_id = ?",
                 (conversation_id,),
             ).fetchone()
             seq = int(row[0]) + 1
-            self._db.executemany(
+            db.executemany(
                 "INSERT INTO messages VALUES (?, ?, ?)",
                 [(conversation_id, seq + i, json.dumps(m)) for i, m in enumerate(messages)],
             )
@@ -104,26 +166,24 @@ class Store:
         undone. Safe to repeat.
         """
         now = _now()
-        with self._lock:
-            self._db.execute("BEGIN")
-            self._db.execute(
-                "INSERT OR IGNORE INTO cancellations VALUES (?, ?, ?)",
+        with self._transaction() as db:
+            db.execute(
+                "INSERT INTO cancellations VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
                 (conversation_id, user_id, now),
             )
             ids = [
                 r[0]
-                for r in self._db.execute(
+                for r in db.execute(
                     "SELECT id FROM proposals WHERE conversation_id = ? AND user_id = ? "
                     "AND status = 'pending'",
                     (conversation_id, user_id),
                 ).fetchall()
             ]
-            self._db.execute(
+            db.execute(
                 "UPDATE proposals SET status = 'cancelled', updated_at = ? "
                 "WHERE conversation_id = ? AND user_id = ? AND status = 'pending'",
                 (now, conversation_id, user_id),
             )
-            self._db.execute("COMMIT")
         return ids
 
     def is_cancelled(self, conversation_id: str) -> bool:
@@ -135,14 +195,13 @@ class Store:
     def add_proposal(self, p: Proposal) -> None:
         """Store a new pending proposal and supersede older pending ones in the conversation."""
         now = _now()
-        with self._lock:
-            self._db.execute("BEGIN")
-            self._db.execute(
+        with self._transaction() as db:
+            db.execute(
                 "UPDATE proposals SET status = 'superseded', updated_at = ? "
                 "WHERE conversation_id = ? AND status = 'pending'",
                 (now, p.conversation_id),
             )
-            self._db.execute(
+            db.execute(
                 "INSERT INTO proposals VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     p.id,
@@ -158,7 +217,6 @@ class Store:
                     now,
                 ),
             )
-            self._db.execute("COMMIT")
 
     def proposal(self, user_id: str, proposal_id: str) -> Proposal | None:
         """The proposal, only if ``user_id`` owns it. Another user's id looks like a missing one."""
@@ -192,7 +250,7 @@ class Store:
                 "WHERE id = ? AND user_id = ? AND status = ?",
                 (to_status, _now(), proposal_id, user_id, from_status),
             )
-            return cursor.rowcount == 1
+            return bool(cursor.rowcount == 1)
 
     def finish(self, user_id: str, proposal_id: str, status: str, outcome: dict[str, Any]) -> None:
         self._run(
@@ -247,12 +305,12 @@ class Store:
 
     def _one(self, sql: str, *params: Any) -> tuple[Any, ...] | None:
         with self._lock:
-            row: tuple[Any, ...] | None = self._db.execute(sql, params).fetchone()
-            return row
+            row = self._db.execute(sql, params).fetchone()
+            return tuple(row) if row is not None else None
 
     def _all(self, sql: str, *params: Any) -> list[tuple[Any, ...]]:
         with self._lock:
-            return list(self._db.execute(sql, params).fetchall())
+            return [tuple(r) for r in self._db.execute(sql, params).fetchall()]
 
 
 def _now() -> str:
