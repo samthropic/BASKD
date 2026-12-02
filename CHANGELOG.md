@@ -6,30 +6,56 @@ Release notes on GitHub are built from the matching section here.
 
 ## [Unreleased]
 
-HW3 Milestone 2: **Prepd**, a meeting-prep agent on top of the API service.
+Nothing yet.
+
+## [0.4.0] - 2026-12-02
+
+HW3 Milestone 2: **Prepd**, a meeting-prep agent on top of the API service. You ask in plain
+language ("set up sprint planning next Tuesday at 10, agenda: goals, risks"); Prepd proposes
+the exact calendar event, agenda document and prep issue, and nothing is written until you
+approve that exact proposal. Deployed as a second Cloud Run service next to the API.
+No breaking changes: the API service's routes, codes and statuses are unchanged.
 
 ### Added
-- `prepd` CLI (`src/prepd`): `prep` runs the fixed workflow; `ask`, `approve` and `reject` use
-  the agent service. Failed steps print what exists and the command that resumes.
-- Agent service (`src/baskd/agent`, `uvicorn baskd.agent.app:create_agent_app --factory`): a
-  bounded model loop with three tools (`list_events`, `propose_meeting_prep`, `ask_user`),
-  proposals bound to a SHA-256 hash of their payload, approval checks (owner, pending, 30-minute
-  expiry, hash, single execution), per-user access keys stored as hashes, SQLite state and run
-  records. Execution goes only through `POST /workflows/meeting-prep`.
-- Cancellation: `POST /v1/conversations/{id}/cancel` and `prepd cancel`.
+- **`prepd` CLI** (`src/prepd`, Level 2): `prep` runs the fixed workflow on the API service;
+  `ask`, `approve`, `reject` and `cancel` use the agent service. Failed steps print what exists
+  and the command that resumes; an unknown outcome says to check the calendar first.
+- **Agent service** (`src/baskd/agent`, Level 3): a bounded model loop (model calls, tool calls,
+  time) with three tools (`list_events`, `propose_meeting_prep`, `ask_user`); proposals bound
+  to a SHA-256 hash of their payload; approval checks owner, pending, 30-minute expiry, hash
+  and single execution (compare-and-set); per-user access keys stored as hashes; SQLite state,
+  run records and cancellation. Writes go only through `POST /workflows/meeting-prep`.
+- **Reconcile before creating:** approval refuses a second event with the same title and time
+  (`409 event_exists`), so a retry after a timed-out run cannot duplicate the event.
+- **Operator switches:** `BASKD_AGENT_DISABLE_AGENT` (no new model turns) and
+  `BASKD_AGENT_DISABLE_WRITES` (no approvals; proposals stay pending).
 - `list_events` tells the model which meetings Prepd already prepared (found by evaluation:
   0/5 → 5/5 on the reworded "prepare what still needs it" case).
-- `scripts/eval_prepd.py`: five real-model runs per key scenario with record-based checks;
-  results in `docs/product/eval/`.
+- `scripts/eval_prepd.py`: five real-model runs per key scenario, judged on the final records;
+  results in `docs/product/eval/` (baseline 25/30, after the fix 35/35).
 - Claude adapter (`claude-opus-5-5`, strict tool schemas, server-side fallbacks) and a scripted
   model for deterministic tests.
-- `docs/product/BRIEF.md`, `docs/product/DISCOVERY.md`, DESIGN.md "HW3 Milestone 2: Prepd".
+- `docs/product/BRIEF.md`, `docs/product/DISCOVERY.md`, DESIGN.md "HW3 Milestone 2: Prepd"
+  (architecture, S1 trace, decisions, failure table, threat model with test names, evaluation,
+  review record).
 
-### Dependencies
-- `anthropic` (Claude API SDK).
+### Setup and configuration
+- New service `baskd-agent` (`infra/agent.tf`): its own service account, invoker on the API
+  only, the Claude key from Secret Manager (`baskd-agent-anthropic-key`), one instance.
+  Settings: `BASKD_AGENT_*` (README "Prepd"). Access keys: `python -m baskd.agent.keys <user>`.
+- New dependency: `anthropic` (Claude API SDK).
 
 ### Known limitations
-- Shared developer provider accounts (Level 4 not done); SQLite on one instance; no web UI.
+- **Level 4 is not done:** every user shares the team's test Google Calendar, Dropbox and
+  Trello; the API trusts the agent service for which user a request is for.
+- Agent state is SQLite on one instance; a new instance starts without pending proposals.
+- `prep` status only knows meetings prepared through the agent.
+- No web interface. Level 5 readiness record and the extra-credit background jobs are not done.
+- Five runs per case on in-memory providers plus one live run on the deployed service; not a
+  reliability estimate.
+
+Issues: #80–#91 (Closes #81, #83, #85, #86, #87, #88, #91). Pull request: #78, reviewed by
+Bryant Luna-Ramos.
 
 ## [0.3.0] - 2026-11-20
 
@@ -277,7 +303,8 @@ First working version (spec Levels 1–2, Milestone 1). Tag `v0.1.0-alpha.1`, co
   turned an all-day event into a timed one, and a series failed with Google's own "Missing
   time zone definition" error. Single occurrences of a recurring event can still be replaced.
 
-[Unreleased]: https://github.com/samthropic/BASKD/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/samthropic/BASKD/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/samthropic/BASKD/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/samthropic/BASKD/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/samthropic/BASKD/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/samthropic/BASKD/compare/v0.1.0-rc.1...v0.1.0
