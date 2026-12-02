@@ -6,7 +6,7 @@
 | **Members** | Arda, Bryant, Dan, Karthik, Sam |
 | **Product** | Prepd, a meeting-prep agent built on BASK'D |
 | **Status** | Milestone 2 (MVP), 2026-12-02. Revised as launch week teaches us more |
-| **Tracker** | GitHub Project: TBD (link added before submission) |
+| **Tracker** | GitHub Project: (https://github.com/users/samthropic/projects/2) |
 | **Related** | [Discovery notes and assumption tests](DISCOVERY.md) · [Design](../../DESIGN.md#hw3-milestone-2-prepd) |
 
 **Format.** A one-pager in the style of a product requirements document. We picked it because
