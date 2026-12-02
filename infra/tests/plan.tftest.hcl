@@ -416,3 +416,57 @@ run "agent_uses_cloud_sql_when_enabled" {
     error_message = "Users' pending work must not be deleted by a routine apply."
   }
 }
+
+run "agent_alerts_and_dashboard_exist_only_with_the_agent" {
+  command = plan
+
+  assert {
+    condition     = length(google_monitoring_alert_policy.agent_errors) == 0 && length(google_monitoring_dashboard.agent) == 0
+    error_message = "Without an agent service there is nothing to watch."
+  }
+}
+
+run "agent_error_alert_pages_on_user_visible_5xx" {
+  command = plan
+
+  variables {
+    image        = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_image  = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    alert_emails = ["oncall@nyu.edu"]
+  }
+
+  assert {
+    condition     = strcontains(google_monitoring_alert_policy.agent_errors[0].conditions[0].condition_threshold[0].filter, "\"5xx\"") && strcontains(google_monitoring_alert_policy.agent_errors[0].conditions[0].condition_threshold[0].filter, "\"baskd-agent\"")
+    error_message = "The alert counts the agent service's 5xx answers, not the API's."
+  }
+
+  assert {
+    condition     = !strcontains(google_monitoring_alert_policy.agent_errors[0].conditions[0].condition_threshold[0].denominator_filter, "5xx")
+    error_message = "The denominator is every answer, so the threshold is a share."
+  }
+
+  assert {
+    condition     = google_monitoring_alert_policy.agent_errors[0].conditions[0].condition_threshold[0].threshold_value == 0.05
+    error_message = "The threshold comes from docs/READINESS.md §1 (under 1% expected; 5% pages)."
+  }
+
+  assert {
+    condition     = length(google_monitoring_alert_policy.agent_errors[0].notification_channels) == 1 && length(google_monitoring_alert_policy.agent_db_connections[0].notification_channels) == 1
+    error_message = "Both agent alerts must reach the on-call inbox."
+  }
+
+  assert {
+    condition     = strcontains(google_monitoring_alert_policy.agent_db_connections[0].documentation[0].content, "READINESS.md") && strcontains(google_monitoring_dashboard.agent[0].dashboard_json, "READINESS.md")
+    error_message = "Alerts and the dashboard must link the runbook (the error alert's link sits next to the dashboard id, unknown at plan time)."
+  }
+
+  assert {
+    condition     = google_monitoring_alert_policy.agent_db_connections[0].conditions[0].condition_threshold[0].threshold_value < 25
+    error_message = "The connection alert must fire before db-f1-micro runs out (25)."
+  }
+
+  assert {
+    condition     = strcontains(google_monitoring_dashboard.agent[0].dashboard_json, "baskd-agent") && strcontains(google_monitoring_dashboard.agent[0].dashboard_json, "num_backends")
+    error_message = "The dashboard shows the agent service and its database."
+  }
+}

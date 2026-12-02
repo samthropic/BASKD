@@ -15,6 +15,18 @@ Release notes on GitHub are built from the matching section here.
   default 30-second probe window failed two rollouts on Dec 2.
 
 ### Added
+- HW3 Level 5 launch-readiness record, [`docs/READINESS.md`](docs/READINESS.md): launch scope,
+  per-operation SLOs, capacity across the request path, kill switches, rollback, the agent
+  incident runbook, rehearsal results and the launch decision. Measured outputs in
+  `docs/readiness/`.
+- `scripts/load_prepd.py` (load test for the agent service: N users, create → message →
+  approve with polling; per-operation percentiles, timeouts, errors and rejections reported
+  separately) and `scripts/rehearse_prepd.py` (local baseline, burst and fault rehearsals).
+- `baskd.agent.loadtest`, a **test-only** agent app with a scripted model and an injectable
+  model fault, for local load tests. It refuses to start unless
+  `BASKD_AGENT_TEST_SCRIPTED_MODEL=1` and whenever a real deployment setting is present.
+- Terraform `infra/agent_observability.tf`: a Prepd agent dashboard, an alert when more than
+  5% of the agent's answers are 5xx, and one when its database connections pass 10 of 25.
 - `psycopg[binary]` dependency; Terraform for the agent's Cloud SQL instance, database, user
   and database-URL secret (`agent_database`, `agent_database_tier`; setup in
   `infra/README.md` "Agent database"). CI's unit-test job starts a PostgreSQL service so the
