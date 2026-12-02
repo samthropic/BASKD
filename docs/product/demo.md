@@ -48,7 +48,7 @@ The CLI sends a JSON request to `POST /workflows/meeting-prep`. The API service 
 
 ### Output
 
-![Successful meeting preparation](demo-images/successful-meeting-prep.webp)
+![Successful meeting preparation](successful-meeting-prep.webp)
 
 The output shows the following completed steps:
 
@@ -73,7 +73,7 @@ This keeps the calendar and issue tracker in memory while deliberately making st
 
 ### Output
 
-![Provider failure and resume instructions](demo-images/provider-failure.webp)
+![Provider failure and resume instructions](provider-failure.webp)
 
 The screenshot shows that the calendar event was created successfully, but the agenda document could not be saved because storage was temporarily unavailable. The API stops at `save_agenda`, so the prep issue step is not reached.
 
