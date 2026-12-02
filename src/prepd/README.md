@@ -1,0 +1,89 @@
+# prepd: the terminal interface
+
+`prepd` is how a person uses Prepd from a terminal. It only calls our two services and shows
+what they answer:
+
+- `prepd prep` runs the **fixed** meeting-prep workflow on the **API service**
+  (`POST /workflows/meeting-prep`): calendar event, agenda document, prep issue.
+- `prepd ask`, `prepd approve` and `prepd reject` talk to the **agent service**: you ask in
+  plain language, the agent proposes changes, and nothing is written until you approve that
+  exact proposal.
+
+The CLI holds no product rules. Validation, approval and execution happen in the services,
+so a client that skips `prepd` gets the same checks.
+
+## Getting started
+
+```bash
+uv sync --locked          # installs the `prepd` command into the project's environment
+make run-memory           # API service on http://localhost:8000, in-memory calendar/storage/issues
+```
+
+In another terminal:
+
+```bash
+uv run prepd prep --title "Sync with Team 5" \
+  --start 2026-12-08T15:00:00-05:00 --end 2026-12-08T15:30:00-05:00 \
+  --agenda "- contract mismatches"
+```
+
+```text
+Preparing the meeting: calendar event, agenda document, prep issue…
+✓ Calendar event created  Sync with Team 5  2026-12-08T20:00:00Z → 2026-12-08T20:30:00Z  (id b93d…)
+✓ Agenda document saved  /baskd/meeting-prep/b93d….md
+✓ Prep issue created  Prep: Sync with Team 5 [evt:b93d…]
+Meeting prepared.
+```
+
+When a step fails, `prepd` says which one, what already exists, and the next step. For a
+failure that may be temporary it prints the exact command that resumes the run without
+creating a second event:
+
+```text
+✗ Agenda document failed: Storage is temporarily unavailable. …
+✓ Calendar event done  96f6…
+NEXT STEP: retry in a few seconds. Resume with:
+  prepd prep --title 'Sync with Team 5' --start … --end … --agenda '- contract mismatches' --event-id 96f6…
+```
+
+(To see this yourself, run the API with `BASKD_PROVIDER=memory BASKD_WORKFLOW_STORAGE=failing`.)
+
+## Talking to the agent
+
+Ask the team for an access key, then:
+
+```bash
+export PREPD_KEY=<your key>
+export PREPD_AGENT_URL=http://localhost:8100      # or the deployed agent service
+
+uv run prepd ask "Schedule a 30-minute sync with Team 5 next Tuesday at 3pm and prep it"
+# conversation: c1…
+# · list_events ok: 2 events
+# Proposal p1… (pending): …
+#   1. calendar  create event  'Sync with Team 5'  …
+#   2. storage  save agenda  '/baskd/meeting-prep/…'
+#   3. issues  create issue  'Prep: Sync with Team 5 …'
+# Approve: prepd approve p1…   Reject: prepd reject p1…
+
+uv run prepd approve p1…      # shows the changes again, asks [y/N], then applies them
+uv run prepd ask "Make it 4pm instead" --conversation c1…
+```
+
+`prepd approve` sends the version (`payload_hash`) of the proposal it just showed you, so the
+service applies exactly what you saw; if the proposal changed in the meantime it refuses.
+
+## Configuration
+
+| Setting | Flag | Default |
+| --- | --- | --- |
+| `PREPD_API_URL` | `--api-url` | `http://localhost:8000` |
+| `PREPD_AGENT_URL` | `--agent-url` | `http://localhost:8100` |
+| `PREPD_KEY` | `--key` | none; needed for `ask`, `approve`, `reject` |
+| `PREPD_API_TOKEN` | `--api-token` | none; a bearer token for a private API (`gcloud auth print-identity-token`) |
+
+Exit codes: `0` done, `1` the service reported an error, `2` usage error, `3` a service could
+not be reached.
+
+## Tests
+
+`uv run pytest tests/prepd` runs the CLI against a fake transport: no network, no services.
