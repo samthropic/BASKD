@@ -1144,6 +1144,15 @@ test: `test_list_events_marks_meetings_prepd_already_prepared`. Cost of the chan
 reads the calendar before proposing in `s1` too (2 model calls instead of 1), so `s1` is slower
 (3.6 s → 5.2 s median) and costs about twice as much (about 2.4 cents per request).
 
+**On the deployed service (2026-12-02, image built from `e974ebe`).** Agent service
+`https://baskd-agent-2h3zmmmvma-ue.a.run.app` calling the prod API service with its own
+identity token, real Google Calendar, Team 3's Dropbox and Team 4's Trello. S1 through
+`prepd`: proposal in 5.1 s, approval in 4.1 s; event `goldj9ahhlbhnfnkp9vmhmti7s`, agenda
+`/baskd/meeting-prep/goldj9ahhlbhnfnkp9vmhmti7s.md` and Trello card `6b1095c29baa749cf3b1bd55`
+created; a follow-up question read the event back as already prepared. One run, not five.
+The first requests after the deploy got `401` from Google's front end for about a minute
+while the public invoker binding propagated; they succeeded after that.
+
 **Remaining limitations.** `prep` only knows about meetings prepared through the agent; a
 meeting prepared with `prepd prep` or by hand shows as "no record". Five runs per case is a
 small development check, not a reliability estimate. These runs use in-memory providers; runs

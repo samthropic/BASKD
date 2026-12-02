@@ -78,6 +78,19 @@ Prepd turns "set up sprint planning next Tuesday at 10" into a calendar event, a
 cloud storage and a prep issue, **after you approve the exact changes**. Brief:
 [`docs/product/BRIEF.md`](docs/product/BRIEF.md); design: [DESIGN.md](DESIGN.md#hw3-milestone-2-prepd).
 
+**Try the deployed product** (no server to run): ask the team for a Prepd access key, then
+
+```bash
+git clone https://github.com/samthropic/BASKD.git && cd BASKD && uv sync --locked
+export PREPD_AGENT_URL=https://baskd-agent-2h3zmmmvma-ue.a.run.app PREPD_KEY=<your key>
+uv run prepd ask "What meetings do I have next week?"
+uv run prepd ask "Set up a 30-minute retro next Friday at 2pm about launch feedback"
+uv run prepd approve <proposal id>     # shows the exact changes first
+```
+
+The deployed agent writes to the team's shared test accounts (Google Calendar, Dropbox,
+Trello); every user sees the same calendar (Level 4 is not done).
+
 Three pieces: the `prepd` CLI ([`src/prepd`](src/prepd/README.md)), the agent service
 (`src/baskd/agent`, a separate FastAPI app with its own SQLite store), and the API service
 above, which is the only thing that talks to the providers.
