@@ -57,6 +57,8 @@ def approve(
         raise ApprovalError(
             409, "proposal_changed", "The approval does not match this proposal's current version"
         )
+    if not proposal.payload.get("event_id"):
+        _refuse_duplicate(store, api, proposal)
     if not store.transition(user_id, proposal_id, "pending", "executing"):
         raise ApprovalError(409, "proposal_not_pending", "This proposal was already handled")
 
@@ -64,6 +66,11 @@ def approve(
         result = api.meeting_prep(proposal.payload)
     except ApiError as error:
         outcome = _failed(error)
+        status = "failed"
+    except Exception as error:  # never leave the proposal stuck in "executing"
+        outcome = _failed(
+            ApiError(500, "agent_error", f"Unexpected {type(error).__name__}", reached=False)
+        )
         status = "failed"
     else:
         outcome = _succeeded(result)
@@ -73,6 +80,53 @@ def approve(
     done = store.proposal(user_id, proposal_id)
     assert done is not None
     return done
+
+
+def _refuse_duplicate(store: Store, api: BaskdApi, proposal: Proposal) -> None:
+    """Reconcile before creating: refuse if this exact meeting is already on the calendar.
+
+    This is what makes a retry after an uncertain (timed-out) run safe: the first attempt may
+    have created the event even though no answer came back.
+    """
+    payload = proposal.payload
+    start = datetime.fromisoformat(payload["start"])
+    end = datetime.fromisoformat(payload["end"])
+    try:
+        events = api.list_events(start, end, 50)
+    except ApiError as error:
+        raise ApprovalError(
+            503,
+            "calendar_check_failed",
+            "Could not check the calendar for an existing copy of this meeting; nothing was "
+            "changed. Try again in a minute.",
+        ) from error
+    for event in events:
+        same_title = str(event.get("title", "")).strip() == payload["title"].strip()
+        same_time = (
+            datetime.fromisoformat(str(event.get("start"))) == start
+            and datetime.fromisoformat(str(event.get("end"))) == end
+        )
+        if same_title and same_time:
+            store.append(
+                proposal.conversation_id,
+                [
+                    {
+                        "role": "user",
+                        "text": (
+                            f"[app] Approval of proposal {proposal.id} was refused: the calendar "
+                            f"already has '{payload['title']}' at that time (event "
+                            f"{event.get('id')}). Nothing was created. To prepare it, propose "
+                            f"again with event_id={event.get('id')}."
+                        ),
+                    }
+                ],
+            )
+            raise ApprovalError(
+                409,
+                "event_exists",
+                f"'{payload['title']}' is already on the calendar at that time (event "
+                f"{event.get('id')}); nothing was created. Ask again to prepare that event.",
+            )
 
 
 def reject(store: Store, user_id: str, proposal_id: str) -> Proposal:
@@ -134,6 +188,15 @@ def _note(proposal: Proposal, outcome: dict[str, Any]) -> str:
         )
     error = outcome["error"]
     event_id = outcome["links"].get("event_id")
+    if outcome.get("uncertain"):
+        known = f" Event {event_id} exists." if event_id else ""
+        return (
+            f"[app] Proposal {proposal.id} was approved, but the result is unknown "
+            f"({error['code']}): the API did not confirm what happened, so the event, agenda or "
+            f"issue may or may not exist.{known} Tell the user to check their calendar before "
+            "trying again. Do not claim it worked or failed. If they ask to retry, propose "
+            "again; approval refuses a second event with the same title and time."
+        )
     resume = f" To retry, propose again with event_id={event_id}." if event_id else ""
     return (
         f"[app] Proposal {proposal.id} was approved but step {error['failed_step']} failed "

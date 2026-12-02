@@ -209,10 +209,16 @@ def outcome_lines(proposal: JsonObject) -> list[str]:
     error = outcome.get("error")
     if outcome.get("ok"):
         lines.append("Done.")
-    elif isinstance(error, dict):
+    elif isinstance(error, dict) and outcome.get("uncertain"):
+        lines.append(f"? Result unknown: {error.get('message', '')}")
         lines.append(
-            f"✗ {step_label(str(error.get('failed_step', '')))} failed: {error.get('message', '')}"
+            "NEXT STEP: check your calendar before trying again. The event, agenda or issue may "
+            "already exist; Prepd refuses to create a second event with the same title and time."
         )
+    elif isinstance(error, dict):
+        failed = error.get("failed_step")
+        what = f"{step_label(str(failed))} failed" if failed else "The run failed"
+        lines.append(f"✗ {what}: {error.get('message', '')}")
         lines.append("Nothing was rolled back: the steps marked ✓ exist.")
     links = outcome.get("links")
     if isinstance(links, dict):
@@ -227,6 +233,9 @@ AGENT_HINTS = {
         "the proposal changed since you looked; run prepd approve again to see the new version."
     ),
     "proposal_not_pending": "this proposal was already approved or rejected.",
+    "event_exists": "that meeting is already on the calendar; ask again to prepare that event.",
+    "writes_disabled": "changes are paused by an operator; your proposal is kept, try later.",
+    "calendar_check_failed": "could not check the calendar for a duplicate; retry in a minute.",
     "model_unavailable": "the language model is unavailable; retry in a minute.",
     "limit_reached": "the agent hit its step or time limit; ask again with a narrower request.",
 }

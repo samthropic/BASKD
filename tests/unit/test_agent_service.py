@@ -282,13 +282,120 @@ class TestApprovalBoundary:
             assert caught.value.reached is False
             assert str(caught.value).startswith(code)
 
+    def test_cannot_check_calendar_means_nothing_runs(self) -> None:
+        class Down:
+            def request(self, *args: Any, **kwargs: Any) -> Any:
+                raise httpx2.ConnectError("no route")
+
         agent = agent_client([propose()], api=HttpBaskdApi(cast(httpx2.Client, Down())))
         p = start(agent)["proposal"]
-        done = agent.post(
+        reply = agent.post(
+            f"/v1/proposals/{p['id']}/approve", json={"payload_hash": p["payload_hash"]}, headers=A
+        )
+        assert reply.json()["error"]["code"] == "calendar_check_failed"
+        assert agent.get(f"/v1/proposals/{p['id']}", headers=A).json()["status"] == "pending"
+
+    def test_timeout_after_the_write_is_uncertain_and_retry_makes_no_second_event(self) -> None:
+        real = TestClient(create_app(settings=Settings(_env_file=None)))
+
+        class TimesOutAfterWriting:
+            def request(self, method: str, path: str, **kwargs: Any) -> Any:
+                response = real.request(method, path, **kwargs)
+                if method == "POST":
+                    raise httpx2.ReadTimeout("answer lost")  # the API did the work
+                return response
+
+        api = HttpBaskdApi(cast(httpx2.Client, TimesOutAfterWriting()))
+        store = Store()
+        client = agent_client([propose(), propose()], api=api, store=store)
+        first = start(client)
+        cid, p = first["conversation_id"], first["proposal"]
+        done = client.post(
             f"/v1/proposals/{p['id']}/approve", json={"payload_hash": p["payload_hash"]}, headers=A
         ).json()
         assert done["status"] == "failed"
         assert done["outcome"]["uncertain"] is True
+        note = store.history(cid)[-1]["text"]
+        assert "result is unknown" in note and "check their calendar" in note
+        assert "None" not in note
+
+        again = client.post(
+            f"/v1/conversations/{cid}/messages", json={"text": "retry"}, headers=A
+        ).json()["proposal"]
+        refused = client.post(
+            f"/v1/proposals/{again['id']}/approve",
+            json={"payload_hash": again["payload_hash"]},
+            headers=A,
+        )
+        assert refused.status_code == 409
+        assert refused.json()["error"]["code"] == "event_exists"
+        window = (datetime(2027, 3, 1, tzinfo=UTC), datetime(2027, 3, 3, tzinfo=UTC))
+        assert len(api.list_events(*window, 10)) == 1
+        assert "event_id=" in store.history(cid)[-1]["text"]
+
+    def test_token_failure_fails_the_run_instead_of_sticking(self) -> None:
+        def no_token() -> str:
+            raise OSError("metadata server down")
+
+        real = TestClient(create_app(settings=Settings(_env_file=None)))
+        api = HttpBaskdApi(cast(httpx2.Client, real), no_token)
+        client = agent_client([propose()], api=api)
+        p = start(client)["proposal"]
+        reply = client.post(
+            f"/v1/proposals/{p['id']}/approve", json={"payload_hash": p["payload_hash"]}, headers=A
+        )
+        assert reply.json()["error"]["code"] == "calendar_check_failed"
+        assert client.get(f"/v1/proposals/{p['id']}", headers=A).json()["status"] == "pending"
+        assert client.post(f"/v1/proposals/{p['id']}/reject", headers=A).status_code == 200
+
+    def test_unexpected_error_during_execution_is_recorded_not_stuck(self) -> None:
+        class Broken:
+            def __init__(self, inner: HttpBaskdApi) -> None:
+                self.inner = inner
+
+            def list_events(self, *args: Any) -> list[dict[str, Any]]:
+                return self.inner.list_events(*args)
+
+            def get_event(self, event_id: str) -> dict[str, Any]:
+                return self.inner.get_event(event_id)
+
+            def meeting_prep(self, payload: dict[str, Any]) -> dict[str, Any]:
+                raise RuntimeError("bug")
+
+        client = agent_client([propose()], api=Broken(api_for()))
+        p = start(client)["proposal"]
+        done = client.post(
+            f"/v1/proposals/{p['id']}/approve", json={"payload_hash": p["payload_hash"]}, headers=A
+        ).json()
+        assert done["status"] == "failed"
+        assert done["outcome"]["uncertain"] is True
+
+    def test_existing_event_proposal_shows_the_real_event(self) -> None:
+        api = api_for()
+        made = api.meeting_prep({k: v for k, v in PREP.items() if k != "event_id"})
+        event_id = made["event"]["id"]
+        wrong = propose(
+            event_id=event_id,
+            title="Something else",
+            start="2027-04-01T09:00:00Z",
+            end="2027-04-01T09:30:00Z",
+        )
+        proposal = start(agent_client([wrong], api=api))["proposal"]
+        assert proposal["payload"]["title"] == "Sprint planning"
+        assert proposal["payload"]["start"].startswith("2027-03-02T15:00")
+        missing = propose(event_id="nope")
+        reply = start(agent_client([missing, ModelReply(text="ok")], api=api))
+        assert reply["tool_calls"][0]["ok"] is False
+
+    def test_writes_switch_blocks_approval_and_keeps_the_proposal(self) -> None:
+        client = agent_client([propose()], disable_writes=True)
+        p = start(client)["proposal"]
+        reply = client.post(
+            f"/v1/proposals/{p['id']}/approve", json={"payload_hash": p["payload_hash"]}, headers=A
+        )
+        assert reply.status_code == 503
+        assert reply.json()["error"]["code"] == "writes_disabled"
+        assert client.get(f"/v1/proposals/{p['id']}", headers=A).json()["status"] == "pending"
 
 
 class TestCancellation:

@@ -79,10 +79,15 @@ before anything is created.
   - A proposal is bound to its approval. The agent service executes the stored payload of the
     approved proposal, not a new model output.
   - Execution reuses the Milestone 1 resume path. When an approved run fails partway, the
-    agent service resumes with the `event_id` from `completed`, instead of asking the model
-    again or creating a new proposal.
-- **What we keep, change or investigate.** Keep resume-by-id. Investigate an idempotency key
-  per proposal, so a run that fails before the event exists is also safe to repeat.
+    agent service tells the model which steps finished and the `event_id`; a retry is a **new
+    proposal** with that `event_id`, which the user approves again (a changed proposal needs
+    new approval). The workflow then skips the steps that already exist.
+  - When the outcome is unknown (a timeout after the request was sent), the user is told to
+    check their calendar first, and approval reconciles before creating: it refuses a second
+    event with the same title and time (`event_exists`). Found in review by Bryant on PR #78.
+- **What we keep, change or investigate.** Keep resume-by-id and the reconcile check.
+  Investigate an idempotency key per proposal, which the API would need to support, so a run
+  that times out is safe to repeat without relying on the title-and-time match.
 
 ### Product: users want to approve a change set, not have the agent write directly
 

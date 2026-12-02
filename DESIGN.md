@@ -1063,6 +1063,10 @@ operation, which the user calls, not the model.
 | The model reads the wrong date or time zone | A proposal with the wrong time, shown with its offset before anything is written | Reject and restate; nothing was created | Mitigated by showing exact times |
 | The model loops or the provider is slow | The agent stops at the step or time limit and says nothing was changed | Rephrase or retry later | `test_model_call_limit_stops_the_turn`, `test_tool_call_limit_stops_the_turn`, `test_timeout` |
 | Model provider rate-limited or down | `503 model_unavailable`; S3 still works | Use S3, or retry later | `test_model_unavailable_is_503`, `test_api_failures_become_model_unavailable` |
+| An approved run times out after the API received it | "Result unknown: check your calendar before trying again" | A retry is a new proposal; approval first reads the calendar and refuses a second event with the same title and time (`event_exists`) | `test_timeout_after_the_write_is_uncertain_and_retry_makes_no_second_event` (found in review, PR #78) |
+| The agent cannot get a token for the API, or hits an unexpected error mid-run | Approval refused with nothing changed (`calendar_check_failed`), or the run recorded as failed and uncertain; never stuck in `executing` | Retry or reject | `test_token_failure_fails_the_run_instead_of_sticking`, `test_unexpected_error_during_execution_is_recorded_not_stuck` |
+| The model proposes prep for an existing event with a different title or time | The proposal shows the event's real title and time, because the workflow does not change an existing event | None needed | `test_existing_event_proposal_shows_the_real_event` |
+| An operator needs to stop writes | `BASKD_AGENT_DISABLE_WRITES=true`: approvals return `503 writes_disabled`, proposals stay pending; `BASKD_AGENT_DISABLE_AGENT=true` stops new model turns | Turn the switch off | `test_writes_switch_blocks_approval_and_keeps_the_proposal`, `test_no_model_and_disabled_agent_are_503` |
 | An approved run fails partway | The failed step and what already exists | Resume: the agent is told the `event_id` and proposes again with it; no duplicates | `test_failed_step_keeps_completed_steps_and_tells_the_model`; an unreachable API is marked `uncertain` (`test_unreachable_api_is_uncertain`) |
 | A new Cloud Run instance starts | Pending proposals are gone; executed ones remain in the providers | Ask again | Known limitation (`test_state_survives_restart` covers a process restart) |
 | Shared provider accounts | Users can see each other's meetings in those accounts | Stated on the getting-started page; per-user Trello next | Known limitation (Level 4) |
@@ -1159,7 +1163,12 @@ The product's open questions, with owners and dates, are in the
 
 | Reviewer | Question | Response | Change |
 | --- | --- | --- | --- |
-| TODO(teammate) | | | |
+| Bryant (PR #78 review) | A timeout after the API saved the event, then a retry, made two events; the note said "step None failed" | Agreed: an unknown outcome must not look like a failure | Approval reads the calendar first and refuses a duplicate (`event_exists`); unknown outcomes say "check your calendar"; the CLI no longer prints "None" |
+| Bryant | A proposal with an existing `event_id` showed the model's title and time, not the event's | Agreed: the user approved something that would not happen | `_propose` loads the event and shows its real title and time |
+| Bryant | A failed identity-token fetch left the proposal stuck in `executing` | Agreed | Token failures are a clean `ApiError` (nothing sent); any unexpected error is recorded as a failed, uncertain run |
+| Bryant | `DISABLE_AGENT` does not stop approvals | Kept on purpose (a user can still finish what they reviewed), but a separate switch was missing | Added `DISABLE_WRITES` |
+| Bryant | DISCOVERY.md said a failed run resumes without a new proposal | The code proposes again, which keeps "changed proposals need new approval" | DISCOVERY.md corrected |
+| Bryant (P7) | If the API times out before we get an event id, how does a user retry safely? Would an idempotency key per proposal fix it? | Today: the reconcile check by title and time. An idempotency key needs API support | Open question 2 stays; noted in DISCOVERY.md |
 
 ## Revision history
 

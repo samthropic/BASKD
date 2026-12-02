@@ -398,6 +398,25 @@ class TestReject:
         assert "already approved or rejected" in out
 
 
+def test_uncertain_outcome_tells_the_user_to_check_first() -> None:
+    from prepd.render import outcome_lines
+
+    proposal = {
+        "outcome": {
+            "ok": False,
+            "uncertain": True,
+            "steps": [],
+            "error": {"code": "api_timeout", "message": "no answer", "failed_step": None},
+            "links": {},
+        }
+    }
+    text = "\n".join(outcome_lines(proposal))
+    assert "Result unknown" in text and "check your calendar" in text
+    assert "None" not in text
+    proposal["outcome"]["uncertain"] = False
+    assert "The run failed" in "\n".join(outcome_lines(proposal))
+
+
 class TestCancel:
     def test_cancels(self) -> None:
         body = {"conversation_id": "c1", "cancelled_proposals": ["p1"], "message": "Cancelled."}

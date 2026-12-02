@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
+from urllib.parse import quote
 
 import httpx2
 
@@ -49,6 +50,8 @@ class ApiError(Exception):
 class BaskdApi(Protocol):
     def list_events(self, start: datetime, end: datetime, limit: int) -> list[dict[str, Any]]: ...
 
+    def get_event(self, event_id: str) -> dict[str, Any]: ...
+
     def meeting_prep(self, payload: dict[str, Any]) -> dict[str, Any]: ...
 
 
@@ -70,12 +73,24 @@ class HttpBaskdApi:
         items: list[dict[str, Any]] = body.get("items", [])
         return items
 
+    def get_event(self, event_id: str) -> dict[str, Any]:
+        return self._call("GET", f"/events/{quote(event_id, safe='')}")
+
     def meeting_prep(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._call("POST", "/workflows/meeting-prep", json=payload)
 
     def _call(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         headers = {}
-        token = self._token()
+        try:
+            token = self._token()
+        except Exception as error:
+            # Nothing was sent, so the outcome is certain: no change happened.
+            raise ApiError(
+                503,
+                "api_auth_unavailable",
+                "Could not get credentials for the API service; nothing was sent",
+                True,
+            ) from error
         if token:
             headers["Authorization"] = f"Bearer {token}"
         try:

@@ -58,6 +58,9 @@ class AgentSettings(BaseSettings):
     #: Operator switch: when true, new requests to the model are refused (reads of stored
     #: proposals and approvals of pending ones still work).
     disable_agent: bool = False
+    #: Operator switch: when true, approvals are refused (503 writes_disabled) and nothing is
+    #: written to any provider. Pending proposals stay pending and can be approved later.
+    disable_writes: bool = False
 
     def key_hashes(self) -> dict[str, str]:
         """sha256 hex → user id."""
@@ -221,6 +224,10 @@ def create_agent_app(
 
     @app.post("/v1/proposals/{proposal_id}/approve")
     def approve_proposal(proposal_id: str, body: ApproveIn, user: User) -> ProposalOut:
+        if settings.disable_writes:
+            raise ServiceError(
+                503, "writes_disabled", "Changes are paused by an operator; try again later", True
+            )
         return _proposal_out(approve(store, api, user, proposal_id, body.payload_hash, ttl))
 
     @app.post("/v1/proposals/{proposal_id}/reject")

@@ -110,12 +110,15 @@ uv run prepd prep --title ... --start ... --end ... --agenda ...   # no agent, n
 Every route but `/health` needs `Authorization: Bearer <access key>`; the service stores only
 SHA-256 hashes of keys. Errors use the envelope below with codes `unauthorized` (401),
 `not_found` (404, also for another user's ids), `proposal_changed`, `proposal_not_pending` and
-`conversation_cancelled` (409), `model_unavailable` and `agent_disabled` (503).
+`conversation_cancelled` and `event_exists` (409), `model_unavailable`, `agent_disabled`,
+`writes_disabled` and `calendar_check_failed` (503).
 
 Agent settings (`BASKD_AGENT_*`): `KEYS`, `ANTHROPIC_API_KEY`, `MODEL` (default
 `claude-opus-5-5`, with server-side fallbacks on), `EFFORT`, `API_URL`, `API_AUDIENCE` (on Cloud
 Run: call the private API with an identity token), `DB_PATH`, `MAX_MODEL_CALLS` (6),
-`MAX_TOOL_CALLS` (8), `TIMEOUT_SECONDS` (90), `PROPOSAL_TTL_MINUTES` (30), `DISABLE_AGENT`.
+`MAX_TOOL_CALLS` (8), `TIMEOUT_SECONDS` (90), `PROPOSAL_TTL_MINUTES` (30), `DISABLE_AGENT`
+(stop new model turns), `DISABLE_WRITES` (refuse approvals; nothing is written). Without
+`uv sync` activating the environment, run the CLI as `uv run prepd ...`.
 
 **Known limitations:** one shared developer account per vertical (every user's meetings land
 in the same calendar, Dropbox and Trello board; Level 4 is not done); agent state is SQLite on

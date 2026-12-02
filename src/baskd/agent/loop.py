@@ -256,12 +256,33 @@ class Agent:
     def _propose(self, user_id: str, conversation_id: str, args: MeetingPrepArgs) -> _Outcome:
         pid = uuid.uuid4().hex
         payload = args.payload()
+        note = ""
+        if args.event_id:
+            # The workflow keeps an existing event as it is, so the proposal must show that
+            # event's real title and time, not what the model wrote.
+            try:
+                event = self._api.get_event(args.event_id)
+            except ApiError as error:
+                return _Outcome(
+                    f"Could not read event {args.event_id} ({error.code}). Use list_events to "
+                    "find the right id.",
+                    False,
+                    error.code,
+                )
+            real = {k: event[k] for k in ("title", "start", "end")}
+            if any(real[k] != payload[k] for k in real):
+                note = (
+                    f" Event {args.event_id} is '{real['title']}' from {real['start']} to "
+                    f"{real['end']}; the proposal uses those values, since the existing event "
+                    "is not changed."
+                )
+            payload |= real
         proposal = Proposal(
             id=pid,
             user_id=user_id,
             conversation_id=conversation_id,
             status="pending",
-            summary=f"Prepare '{args.title}' ({payload['start']} to {payload['end']})",
+            summary=f"Prepare '{payload['title']}' ({payload['start']} to {payload['end']})",
             payload=payload,
             payload_hash=payload_hash(pid, payload),
             changes=describe_changes(payload),
@@ -270,7 +291,7 @@ class Agent:
         self._store.add_proposal(proposal)
         content = (
             f"Proposal {pid} is waiting for the user's approval in the app. Nothing has been "
-            "changed yet. Tell the user briefly what you proposed; do not claim it is done."
+            "changed yet. Tell the user briefly what you proposed; do not claim it is done." + note
         )
         return _Outcome(content, True, f"proposal {pid[:8]}", proposal=proposal)
 
