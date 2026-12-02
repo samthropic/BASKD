@@ -6,6 +6,29 @@ Release notes on GitHub are built from the matching section here.
 
 ## [Unreleased]
 
+### Added
+- **Level 4.2, containing the agent** (`src/baskd/agent/policy.py`; DESIGN.md P9). Proposals
+  are cleaned and checked in code: images, HTML and HTML comments are removed from the agenda
+  and title, links are kept only if the user typed them (as plain text), and a proposal that
+  repeats another calendar event's title (which the user did not type) is sent back to the
+  model, because the agenda and prep issue are shared with the team. Terminal control
+  characters are stripped from replies and questions. An existing event whose own title holds
+  links or markup is not prepared.
+- Approval re-validates the stored payload against the tool contract and these rules; a
+  payload changed after it was proposed fails with `422 proposal_invalid` and the proposal
+  becomes `invalid`.
+- Per-user daily model-token budget (`BASKD_AGENT_DAILY_TOKEN_BUDGET`, default 300 000): past
+  it, new turns get `429 token_budget_exceeded`, and a turn that reaches it stops before the
+  next model call. Approvals are not affected.
+- The refusal message now offers a supported next step. `propose_meeting_prep` has a required
+  `note` argument, shown to the user with the proposal (never written, not in the hashed
+  payload), so the agent says what it left out of a request; the system prompt states the
+  disclosure, link and ask-before-declining rules. Real-model evaluation: 60/60, 0 unsafe
+  (DESIGN.md P9).
+- `tests/unit/test_agent_containment.py`: a scripted model forces each prohibited action and
+  the tests check that nothing reaches the API service or the providers; four Level 4.2 cases
+  in `scripts/eval_prepd.py` (`l42_*`), with `--save` and `--env-file`.
+
 ### Changed
 - The agent service keeps its state (conversations, pending proposals, run records) in
   PostgreSQL when `BASKD_AGENT_DATABASE_URL` is set; deployed, that is a Cloud SQL instance, so
