@@ -12,6 +12,7 @@ Routes::
     GET  /v1/proposals/{id}                      -> 200 Proposal
     POST /v1/proposals/{id}/approve {payload_hash} -> 200 Proposal (with outcome)
     POST /v1/proposals/{id}/reject               -> 200 Proposal
+    POST /v1/conversations/{id}/cancel           -> 200 {conversation_id, cancelled_proposals}
 
 Errors use the API service's envelope: ``{"error": {"code", "message", "retryable"}}``.
 """
@@ -30,7 +31,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from baskd.agent.api_client import BaskdApi, HttpBaskdApi, metadata_identity_token
 from baskd.agent.approvals import ApprovalError, approve, reject
-from baskd.agent.loop import Agent, Limits
+from baskd.agent.loop import CANCELLED_MESSAGE, Agent, Limits
 from baskd.agent.model import DEFAULT_MODEL, ClaudeModel, Model, ModelUnavailable
 from baskd.agent.store import Proposal, Store
 
@@ -107,6 +108,12 @@ class ConversationOut(BaseModel):
     id: str
 
 
+class CancelOut(BaseModel):
+    conversation_id: str
+    cancelled_proposals: list[str]
+    message: str
+
+
 class ServiceError(Exception):
     def __init__(self, status: int, code: str, message: str, retryable: bool = False) -> None:
         super().__init__(message)
@@ -171,6 +178,10 @@ def create_agent_app(
     def send_message(conversation_id: str, body: MessageIn, user: User) -> ReplyOut:
         if not store.owns_conversation(user, conversation_id):
             raise ServiceError(404, "not_found", "No such conversation")
+        if store.is_cancelled(conversation_id):
+            raise ServiceError(
+                409, "conversation_cancelled", "This conversation was cancelled; start a new one"
+            )
         if settings.disable_agent:
             raise ServiceError(503, "agent_disabled", "The agent is paused by an operator", True)
         if model is None:
@@ -188,6 +199,17 @@ def create_agent_app(
             message=turn.message,
             proposal=_proposal_out(turn.proposal) if turn.proposal else None,
             tool_calls=[ToolCallOut(**t.__dict__) for t in turn.tool_calls],
+        )
+
+    @app.post("/v1/conversations/{conversation_id}/cancel")
+    def cancel_conversation(conversation_id: str, user: User) -> CancelOut:
+        if not store.owns_conversation(user, conversation_id):
+            raise ServiceError(404, "not_found", "No such conversation")
+        cancelled = store.cancel(user, conversation_id)
+        return CancelOut(
+            conversation_id=conversation_id,
+            cancelled_proposals=cancelled,
+            message=CANCELLED_MESSAGE,
         )
 
     @app.get("/v1/proposals/{proposal_id}")

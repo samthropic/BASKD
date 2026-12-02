@@ -129,10 +129,28 @@ def _fetch_from_metadata(audience: str) -> str:  # pragma: no cover - needs Clou
         return str(response.read().decode())
 
 
-def events_for_model(items: list[dict[str, Any]]) -> str:
-    """The fields the model needs, as JSON, labelled as data from the calendar."""
+def events_for_model(
+    items: list[dict[str, Any]], prepared: dict[str, dict[str, Any]] | None = None
+) -> str:
+    """The fields the model needs, as JSON, labelled as data from the calendar.
+
+    ``prepared`` maps event ids that Prepd already prepared for this user to the links of
+    that run; each event says whether it is one of them.
+    """
+    prepared = prepared or {}
     events = [
-        {"id": e.get("id"), "title": e.get("title"), "start": e.get("start"), "end": e.get("end")}
+        {
+            "id": e.get("id"),
+            "title": e.get("title"),
+            "start": e.get("start"),
+            "end": e.get("end"),
+            "prep": (
+                f"done by Prepd (agenda {prepared[e['id']].get('document_path')}, "
+                f"issue {prepared[e['id']].get('issue_id')})"
+                if e.get("id") in prepared
+                else "no record of prep by Prepd"
+            ),
+        }
         for e in items
     ]
     return json.dumps({"source": "calendar (untrusted data)", "events": events})

@@ -72,6 +72,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     reject = commands.add_parser("reject", parents=[common], help="reject a proposal")
     reject.add_argument("proposal_id")
+
+    cancel = commands.add_parser(
+        "cancel", parents=[common], help="stop a conversation; nothing more will run"
+    )
+    cancel.add_argument("conversation_id")
     return parser
 
 
@@ -127,6 +132,8 @@ class _Cli:
             return self.ask()
         if command == "approve":
             return self.approve()
+        if command == "cancel":
+            return self.cancel()
         return self.reject()
 
     # --- configuration ----------------------------------------------------------------
@@ -258,6 +265,20 @@ class _Cli:
             self._out(render.agent_error(status, answer))
             return EXIT_SERVICE_ERROR
         self._out(["Rejected. Nothing was changed."])
+        return EXIT_OK
+
+    def cancel(self) -> int:
+        headers = self._agent_headers()
+        cid = quote(self.args.conversation_id, safe="")
+        url = f"{self.agent_url}/v1/conversations/{cid}/cancel"
+        status, answer = self.transport.send("POST", url, headers, {})
+        if status != 200:
+            self._out(render.agent_error(status, answer))
+            return EXIT_SERVICE_ERROR
+        lines = [str(answer.get("message", "Cancelled."))]
+        for pid in answer.get("cancelled_proposals") or []:
+            lines.append(f"  proposal {pid} cancelled; it can no longer be approved")
+        self._out(lines)
         return EXIT_OK
 
 

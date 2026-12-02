@@ -398,6 +398,21 @@ class TestReject:
         assert "already approved or rejected" in out
 
 
+class TestCancel:
+    def test_cancels(self) -> None:
+        body = {"conversation_id": "c1", "cancelled_proposals": ["p1"], "message": "Cancelled."}
+        fake = FakeTransport([(200, body)])
+        code, out, _ = run(["cancel", "c1"], fake)
+        assert code == 0
+        assert fake.sent[0].url == f"{AGENT}/v1/conversations/c1/cancel"
+        assert "proposal p1 cancelled" in out
+
+    def test_cancel_error(self) -> None:
+        body = {"error": {"code": "not_found", "message": "No such conversation"}}
+        code, _, _ = run(["cancel", "nope"], FakeTransport([(404, body)]))
+        assert code == 1
+
+
 def test_version(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exit_info:
         main(["--version"])

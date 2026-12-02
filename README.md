@@ -105,11 +105,12 @@ uv run prepd prep --title ... --start ... --end ... --agenda ...   # no agent, n
 | `GET /v1/proposals/{id}` | A proposal: `status`, `changes`, `payload`, `payload_hash`, `outcome` |
 | `POST /v1/proposals/{id}/approve` `{"payload_hash"}` | Run that exact version once; returns the outcome per step |
 | `POST /v1/proposals/{id}/reject` | Reject it |
+| `POST /v1/conversations/{id}/cancel` | Stop the conversation: pending proposals become `cancelled`, an in-flight turn stops before its next action, and no new turns start. Changes already made stay; cancelling does not undo them (`prepd cancel <conversation id>`) |
 
 Every route but `/health` needs `Authorization: Bearer <access key>`; the service stores only
 SHA-256 hashes of keys. Errors use the envelope below with codes `unauthorized` (401),
-`not_found` (404, also for another user's ids), `proposal_changed` and `proposal_not_pending`
-(409), `model_unavailable` and `agent_disabled` (503).
+`not_found` (404, also for another user's ids), `proposal_changed`, `proposal_not_pending` and
+`conversation_cancelled` (409), `model_unavailable` and `agent_disabled` (503).
 
 Agent settings (`BASKD_AGENT_*`): `KEYS`, `ANTHROPIC_API_KEY`, `MODEL` (default
 `claude-opus-5-5`, with server-side fallbacks on), `EFFORT`, `API_URL`, `API_AUDIENCE` (on Cloud

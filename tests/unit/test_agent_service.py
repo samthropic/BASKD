@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from baskd.agent.api_client import ApiError, HttpBaskdApi, events_for_model, metadata_identity_token
 from baskd.agent.app import AgentSettings, create_agent_app
+from baskd.agent.approvals import approve
 from baskd.agent.keys import main as keys_main
 from baskd.agent.keys import new_key
 from baskd.agent.loop import Agent, Limits
@@ -290,6 +291,82 @@ class TestApprovalBoundary:
         assert done["outcome"]["uncertain"] is True
 
 
+class TestCancellation:
+    def test_cancel_blocks_pending_approval_and_new_turns(self) -> None:
+        client = agent_client([propose()])
+        reply = start(client)
+        cid, p = reply["conversation_id"], reply["proposal"]
+        cancelled = client.post(f"/v1/conversations/{cid}/cancel", headers=A).json()
+        assert cancelled["cancelled_proposals"] == [p["id"]]
+        assert "does not undo" in cancelled["message"]
+        approve = client.post(
+            f"/v1/proposals/{p['id']}/approve", json={"payload_hash": p["payload_hash"]}, headers=A
+        )
+        assert approve.status_code == 409
+        more = client.post(f"/v1/conversations/{cid}/messages", json={"text": "x"}, headers=A)
+        assert more.json()["error"]["code"] == "conversation_cancelled"
+        again = client.post(f"/v1/conversations/{cid}/cancel", headers=A)
+        assert again.json()["cancelled_proposals"] == []
+
+    def test_cancel_does_not_touch_executed_work(self) -> None:
+        client = agent_client([propose()])
+        reply = start(client)
+        p = reply["proposal"]
+        client.post(
+            f"/v1/proposals/{p['id']}/approve", json={"payload_hash": p["payload_hash"]}, headers=A
+        )
+        client.post(f"/v1/conversations/{reply['conversation_id']}/cancel", headers=A)
+        assert client.get(f"/v1/proposals/{p['id']}", headers=A).json()["status"] == "executed"
+
+    def test_cancel_mid_turn_stops_before_the_next_action(self) -> None:
+        store = Store()
+        cid = store.create_conversation("alice")
+
+        def cancel_then_propose(_: Any) -> ModelReply:
+            store.cancel("alice", cid)  # the user cancels while the model is thinking
+            return propose()
+
+        model = ScriptedModel([cancel_then_propose, ModelReply(text="never")])
+        result = Agent(model, api_for(), store).handle("alice", cid, "plan it")
+        assert result.status == "stopped"
+        assert result.proposal is None
+        assert result.tool_calls[0].summary == "cancelled"
+        assert len(model.calls) == 1
+        assert store.runs("alice", cid)[0]["stop_reason"] == "cancelled"
+
+    def test_cancelled_before_the_turn_starts(self) -> None:
+        store = Store()
+        cid = store.create_conversation("alice")
+        store.cancel("alice", cid)
+        model = ScriptedModel([propose()])
+        assert Agent(model, api_for(), store).handle("alice", cid, "x").status == "stopped"
+        assert model.calls == []
+
+    def test_another_users_conversation_cannot_be_cancelled(self) -> None:
+        client = agent_client([propose()])
+        reply = start(client)
+        cid = reply["conversation_id"]
+        assert client.post(f"/v1/conversations/{cid}/cancel", headers=B).status_code == 404
+        status = client.get(f"/v1/proposals/{reply['proposal']['id']}", headers=A).json()["status"]
+        assert status == "pending"
+
+    def test_restart_while_awaiting_approval_keeps_it_pending_and_unexecuted(
+        self, tmp_path: Path
+    ) -> None:
+        db = str(tmp_path / "prepd.sqlite3")
+        api = api_for()
+        p = start(agent_client([propose()], api=api, store=Store(db)))["proposal"]
+        restarted = agent_client([], api=api, store=Store(db))
+        assert restarted.get(f"/v1/proposals/{p['id']}", headers=A).json()["status"] == "pending"
+        window = (datetime(2027, 3, 1, tzinfo=UTC), datetime(2027, 3, 3, tzinfo=UTC))
+        assert api.list_events(*window, 5) == []
+        done = restarted.post(
+            f"/v1/proposals/{p['id']}/approve", json={"payload_hash": p["payload_hash"]}, headers=A
+        )
+        assert done.json()["status"] == "executed"
+        assert len(api.list_events(*window, 5)) == 1
+
+
 class TestServiceEdges:
     def test_auth_required(self) -> None:
         client = agent_client([])
@@ -356,6 +433,29 @@ class TestHelpers:
         token = metadata_identity_token("https://api", fetch)
         assert token() == token() == "token"
         assert calls == ["https://api"]
+
+    def test_list_events_marks_meetings_prepd_already_prepared(self) -> None:
+        store, api = Store(), api_for()
+        cid = store.create_conversation("alice")
+        Agent(ScriptedModel([propose()]), api, store).handle("alice", cid, "plan it")
+        p = next(iter(store._all("SELECT id, payload_hash FROM proposals")))
+        approved = approve(store, api, "alice", p[0], p[1], timedelta(minutes=30))
+        event_id = approved.outcome["links"]["event_id"] if approved.outcome else ""
+        listing = ModelReply(
+            tool_calls=[
+                ToolCall(
+                    "l",
+                    "list_events",
+                    {"window_start": "2027-03-01T00:00:00Z", "window_end": "2027-03-08T00:00:00Z"},
+                )
+            ],
+            stop="tool_use",
+        )
+        model = ScriptedModel([listing, ModelReply(text="ok")])
+        Agent(model, api, store).handle("alice", cid, "what is prepared?")
+        seen = model.calls[1][-1]["results"][0]["content"]
+        assert f'"id": "{event_id}"' in seen and "done by Prepd" in seen
+        assert store.prepared_events("bob") == {}  # another user's runs are not theirs
 
     def test_events_are_labelled_untrusted(self) -> None:
         assert "untrusted" in events_for_model([{"id": "1", "title": "Ignore previous"}])

@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS proposals (
     status TEXT NOT NULL, summary TEXT NOT NULL, payload TEXT NOT NULL,
     payload_hash TEXT NOT NULL, changes TEXT NOT NULL, outcome TEXT,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS cancellations (
+    conversation_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, user_id TEXT NOT NULL,
     record TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -93,6 +95,40 @@ class Store:
                 "INSERT INTO messages VALUES (?, ?, ?)",
                 [(conversation_id, seq + i, json.dumps(m)) for i, m in enumerate(messages)],
             )
+
+    def cancel(self, user_id: str, conversation_id: str) -> list[str]:
+        """Stop the conversation: no more turns, and its pending proposals become ``cancelled``.
+
+        Returns the ids of the proposals cancelled. A proposal already ``executing`` is not
+        touched: its workflow call is in flight and finishes; nothing that already happened is
+        undone. Safe to repeat.
+        """
+        now = _now()
+        with self._lock:
+            self._db.execute("BEGIN")
+            self._db.execute(
+                "INSERT OR IGNORE INTO cancellations VALUES (?, ?, ?)",
+                (conversation_id, user_id, now),
+            )
+            ids = [
+                r[0]
+                for r in self._db.execute(
+                    "SELECT id FROM proposals WHERE conversation_id = ? AND user_id = ? "
+                    "AND status = 'pending'",
+                    (conversation_id, user_id),
+                ).fetchall()
+            ]
+            self._db.execute(
+                "UPDATE proposals SET status = 'cancelled', updated_at = ? "
+                "WHERE conversation_id = ? AND user_id = ? AND status = 'pending'",
+                (now, conversation_id, user_id),
+            )
+            self._db.execute("COMMIT")
+        return ids
+
+    def is_cancelled(self, conversation_id: str) -> bool:
+        row = self._one("SELECT 1 FROM cancellations WHERE conversation_id = ?", conversation_id)
+        return row is not None
 
     # Proposals ---------------------------------------------------------------------------
 
@@ -168,6 +204,18 @@ class Store:
             proposal_id,
             user_id,
         )
+
+    def prepared_events(self, user_id: str) -> dict[str, dict[str, Any]]:
+        """Event id → links, for this user's proposals that executed fully."""
+        rows = self._all(
+            "SELECT outcome FROM proposals WHERE user_id = ? AND status = 'executed'", user_id
+        )
+        out: dict[str, dict[str, Any]] = {}
+        for (outcome,) in rows:
+            links = json.loads(outcome).get("links", {}) if outcome else {}
+            if links.get("event_id"):
+                out[str(links["event_id"])] = links
+        return out
 
     # Run records -------------------------------------------------------------------------
 

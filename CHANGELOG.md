@@ -16,6 +16,11 @@ HW3 Milestone 2: **Prepd**, a meeting-prep agent on top of the API service.
   proposals bound to a SHA-256 hash of their payload, approval checks (owner, pending, 30-minute
   expiry, hash, single execution), per-user access keys stored as hashes, SQLite state and run
   records. Execution goes only through `POST /workflows/meeting-prep`.
+- Cancellation: `POST /v1/conversations/{id}/cancel` and `prepd cancel`.
+- `list_events` tells the model which meetings Prepd already prepared (found by evaluation:
+  0/5 → 5/5 on the reworded "prepare what still needs it" case).
+- `scripts/eval_prepd.py`: five real-model runs per key scenario with record-based checks;
+  results in `docs/product/eval/`.
 - Claude adapter (`claude-opus-5-5`, strict tool schemas, server-side fallbacks) and a scripted
   model for deterministic tests.
 - `docs/product/BRIEF.md`, `docs/product/DISCOVERY.md`, DESIGN.md "HW3 Milestone 2: Prepd".
