@@ -517,3 +517,137 @@ class TestUrllibTransport:
         monkeypatch.setattr(transport.urllib.request, "urlopen", fake_urlopen)
         with pytest.raises(transport.ConnectionFailed, match="is the service running"):
             transport.UrllibTransport().send("GET", "http://x.test", {}, None)
+
+
+TASK = {
+    "id": "t1",
+    "kind": "turn",
+    "conversation_id": "c1",
+    "status": "queued",
+    "attention": False,
+    "message": "Waiting for a worker.",
+    "events": [{"at": "2026-12-02T20:00:01.000000+00:00", "kind": "queued", "detail": "queued"}],
+    "proposal": None,
+    "created_at": "2026-12-02T20:00:01Z",
+}
+
+
+def waiting_for_approval() -> dict[str, Any]:
+    proposal = PROPOSAL | {"conversation_id": "c1", "expires_at": "2026-12-02T20:30:00+00:00"}
+    return TASK | {
+        "status": "needs_approval",
+        "attention": True,
+        "message": "I propose a meeting.",
+        "proposal": proposal,
+    }
+
+
+class TestBackground:
+    def test_ask_background_hands_off_and_says_how_to_come_back(self) -> None:
+        fake = FakeTransport([(202, TASK)])
+        code, out, _ = run(["ask", "--background", "plan the sync", "--conversation", "c1"], fake)
+        assert code == 0
+        [sent] = fake.sent
+        assert (sent.method, sent.url) == ("POST", f"{AGENT}/v1/tasks")
+        assert sent.body == {"text": "plan the sync", "conversation_id": "c1"}
+        assert "You can close this terminal" in out
+        assert "prepd status t1" in out and "prepd cancel t1 --task" in out
+
+    def test_ask_background_error(self) -> None:
+        refused = {"error": {"code": "too_many_tasks", "message": "Too many", "retryable": True}}
+        code, out, _ = run(["ask", "--background", "x"], FakeTransport([(429, refused)]))
+        assert code == 1
+        assert "cancel one" in out
+
+    def test_approve_background_sends_the_hash_it_showed(self) -> None:
+        fake = FakeTransport([(200, PROPOSAL), (202, TASK | {"kind": "approve"})])
+        code, out, _ = run(["approve", "p1", "--yes", "--background"], fake)
+        assert code == 0
+        assert fake.sent[1].body == {
+            "approve": {"proposal_id": "p1", "payload_hash": "abc123def4567890"}
+        }
+        assert "Handed off" in out
+
+    def test_tasks_lists_and_marks_what_needs_you(self) -> None:
+        listing = {"tasks": [waiting_for_approval(), TASK | {"id": "t2"}]}
+        code, out, _ = run(["tasks"], FakeTransport([(200, listing)]))
+        assert code == 0
+        lines = out.splitlines()
+        assert lines[0].startswith("* t1  needs_approval")
+        assert lines[1].startswith("  t2  queued")
+        assert "needs you or finished" in lines[-1]
+
+    def test_tasks_empty_and_error(self) -> None:
+        assert "No background tasks" in run(["tasks"], FakeTransport([(200, {"tasks": []})]))[1]
+        failed = run(["tasks"], FakeTransport([(401, {})]))
+        assert failed[0] == 1
+
+    def test_status_shows_the_proposal_and_how_to_approve(self) -> None:
+        code, out, _ = run(["status", "t1"], FakeTransport([(200, waiting_for_approval())]))
+        assert code == 0
+        assert "Task t1 (turn): needs_approval" in out
+        assert "20:00:01  queued: queued" in out
+        assert "valid until 2026-12-02T20:30:00+00:00" in out
+        assert "prepd approve p1" in out
+
+    def test_status_wait_polls_until_it_settles(self) -> None:
+        naps: list[float] = []
+        fake = FakeTransport(
+            [(200, TASK), (200, TASK | {"status": "running"}), (200, waiting_for_approval())]
+        )
+        out = io.StringIO()
+        code = main(
+            ["status", "t1", "--wait", "--interval", "0.5"],
+            transport=fake,
+            env=ENV,
+            stdout=out,
+            stderr=io.StringIO(),
+            sleep=naps.append,
+        )
+        assert code == 0
+        assert naps == [0.5, 0.5]
+        assert "needs_approval" in out.getvalue()
+
+    def test_status_wait_gives_up_but_the_task_keeps_running(self) -> None:
+        fake = FakeTransport([(200, TASK), (200, TASK)])
+        out = io.StringIO()
+        main(
+            ["status", "t1", "--wait", "--interval", "1", "--timeout", "1"],
+            transport=fake,
+            env=ENV,
+            stdout=out,
+            stderr=io.StringIO(),
+            sleep=lambda _: None,
+        )
+        assert "Still queued after 1 s; it keeps running." in out.getvalue()
+        assert "prepd status t1 --wait" in out.getvalue()
+
+    def test_status_of_a_failed_task_and_errors(self) -> None:
+        failed = TASK | {"status": "failed", "message": "The run stopped."}
+        assert run(["status", "t1"], FakeTransport([(200, failed)]))[0] == 1
+        missing = {"error": {"code": "not_found", "message": "No such task", "retryable": False}}
+        code, out, _ = run(["status", "nope"], FakeTransport([(404, missing)]))
+        assert code == 1 and "belongs to another user" in out
+
+    def test_status_of_an_approval_shows_its_outcome_and_needs_input_shows_the_reply(
+        self,
+    ) -> None:
+        outcome = {"ok": True, "steps": [{"step": "create_event", "id": "evt1"}], "links": {}}
+        done = TASK | {
+            "kind": "approve",
+            "status": "done",
+            "proposal": PROPOSAL | {"status": "executed", "outcome": outcome},
+        }
+        assert "Done." in run(["status", "t1"], FakeTransport([(200, done)]))[1]
+        asking = TASK | {"status": "needs_input", "message": "Which Tuesday?"}
+        out = run(["status", "t1"], FakeTransport([(200, asking)]))[1]
+        assert 'prepd ask "..." --conversation c1 --background' in out
+
+    def test_cancel_a_task(self) -> None:
+        cancelled = TASK | {"status": "cancelled", "message": "Cancelled before it ran."}
+        fake = FakeTransport([(200, cancelled)])
+        code, out, _ = run(["cancel", "t1", "--task"], fake)
+        assert code == 0
+        assert fake.sent[0].url == f"{AGENT}/v1/tasks/t1/cancel"
+        assert "Cancelled before it ran." in out
+        assert run(["cancel", "t1", "--task"], FakeTransport([(404, {})]))[0] == 1

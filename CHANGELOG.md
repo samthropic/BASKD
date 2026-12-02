@@ -15,6 +15,22 @@ Release notes on GitHub are built from the matching section here.
   default 30-second probe window failed two rollouts on Dec 2.
 
 ### Added
+- Background runs (HW3 extra credit): `POST /v1/tasks` hands a turn, or an approval the user
+  already made, to the agent service and returns `202` with a task id; `GET /v1/tasks[/{id}]`
+  shows status (`queued`, `running`, `needs_input`, `needs_approval`, `done`, `failed`,
+  `cancelled`), progress events and the live proposal; `POST /v1/tasks/{id}/cancel` cancels.
+  Tasks are rows in the agent database, claimed with a compare-and-set lease that the worker
+  renews before every step; after a crash another worker takes the task over, finishes it
+  from what was already stored, and reports an approval interrupted mid-write as uncertain
+  instead of sending it again. Background turns cannot write; executing still needs the
+  exact-hash approval. Optional `Idempotency-Key` header. Off unless
+  `BASKD_AGENT_BACKGROUND=true`; new settings `TASK_TIMEOUT_SECONDS`, `TASK_LEASE_SECONDS`,
+  `TASK_MAX_ATTEMPTS`, `MAX_ACTIVE_TASKS`, `TASK_POLL_SECONDS`. Design: DESIGN.md P9.
+- `prepd ask --background`, `prepd approve --background`, `prepd tasks`,
+  `prepd status <id> [--wait]` and `prepd cancel <id> --task`.
+- Terraform `agent_background` (needs `agent_database`): keeps one agent instance up with CPU
+  allocated between requests (`cpu_idle = false`) and sets `BASKD_AGENT_BACKGROUND`. Off by
+  default; not applied.
 - `psycopg[binary]` dependency; Terraform for the agent's Cloud SQL instance, database, user
   and database-URL secret (`agent_database`, `agent_database_tier`; setup in
   `infra/README.md` "Agent database"). CI's unit-test job starts a PostgreSQL service so the

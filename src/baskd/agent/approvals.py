@@ -89,10 +89,8 @@ def _refuse_duplicate(store: Store, api: BaskdApi, proposal: Proposal) -> None:
     have created the event even though no answer came back.
     """
     payload = proposal.payload
-    start = datetime.fromisoformat(payload["start"])
-    end = datetime.fromisoformat(payload["end"])
     try:
-        events = api.list_events(start, end, 50)
+        event = find_existing_event(api, payload)
     except ApiError as error:
         raise ApprovalError(
             503,
@@ -100,33 +98,45 @@ def _refuse_duplicate(store: Store, api: BaskdApi, proposal: Proposal) -> None:
             "Could not check the calendar for an existing copy of this meeting; nothing was "
             "changed. Try again in a minute.",
         ) from error
-    for event in events:
+    if event is not None:
+        store.append(
+            proposal.conversation_id,
+            [
+                {
+                    "role": "user",
+                    "text": (
+                        f"[app] Approval of proposal {proposal.id} was refused: the calendar "
+                        f"already has '{payload['title']}' at that time (event "
+                        f"{event.get('id')}). Nothing was created. To prepare it, propose "
+                        f"again with event_id={event.get('id')}."
+                    ),
+                }
+            ],
+        )
+        raise ApprovalError(
+            409,
+            "event_exists",
+            f"'{payload['title']}' is already on the calendar at that time (event "
+            f"{event.get('id')}); nothing was created. Ask again to prepare that event.",
+        )
+
+
+def find_existing_event(api: BaskdApi, payload: dict[str, Any]) -> dict[str, Any] | None:
+    """The calendar event with exactly this payload's title, start and end, if there is one.
+
+    Raises :class:`ApiError` when the calendar cannot be read; then nothing is known.
+    """
+    start = datetime.fromisoformat(payload["start"])
+    end = datetime.fromisoformat(payload["end"])
+    for event in api.list_events(start, end, 50):
         same_title = str(event.get("title", "")).strip() == payload["title"].strip()
         same_time = (
             datetime.fromisoformat(str(event.get("start"))) == start
             and datetime.fromisoformat(str(event.get("end"))) == end
         )
         if same_title and same_time:
-            store.append(
-                proposal.conversation_id,
-                [
-                    {
-                        "role": "user",
-                        "text": (
-                            f"[app] Approval of proposal {proposal.id} was refused: the calendar "
-                            f"already has '{payload['title']}' at that time (event "
-                            f"{event.get('id')}). Nothing was created. To prepare it, propose "
-                            f"again with event_id={event.get('id')}."
-                        ),
-                    }
-                ],
-            )
-            raise ApprovalError(
-                409,
-                "event_exists",
-                f"'{payload['title']}' is already on the calendar at that time (event "
-                f"{event.get('id')}); nothing was created. Ask again to prepare that event.",
-            )
+            return event
+    return None
 
 
 def reject(store: Store, user_id: str, proposal_id: str) -> Proposal:

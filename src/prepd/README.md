@@ -8,6 +8,8 @@ what they answer:
 - `prepd ask`, `prepd approve` and `prepd reject` talk to the **agent service**: you ask in
   plain language, the agent proposes changes, and nothing is written until you approve that
   exact proposal.
+- `prepd ask --background`, `prepd tasks`, `prepd status` and `prepd cancel --task` hand work
+  to the agent service and let you come back to it later.
 
 The CLI holds no product rules. Validation, approval and execution happen in the services,
 so a client that skips `prepd` gets the same checks.
@@ -72,17 +74,43 @@ uv run prepd ask "Make it 4pm instead" --conversation c1…
 `prepd approve` sends the version (`payload_hash`) of the proposal it just showed you, so the
 service applies exactly what you saw; if the proposal changed in the meantime it refuses.
 
+## Handing work off
+
+When the agent service runs background tasks (`BASKD_AGENT_BACKGROUND=true`), you can hand a
+request off, close the terminal and come back:
+
+```bash
+uv run prepd ask --background "Prepare Friday's design review"
+# Handed off: task t1… (queued), conversation c1….
+# You can close this terminal; the task keeps running on the agent service.
+
+uv run prepd tasks
+# * t1…  needs_approval turn    2026-12-02 20:00  Prepare 'Design review' (…)
+# * needs you or finished since you last looked: prepd status <id>
+
+uv run prepd status t1…          # progress lines, the proposal, and the approve command
+uv run prepd status t1… --wait   # or wait here until it needs you or finishes
+uv run prepd approve p1…         # approval is still yours, of the exact version shown
+uv run prepd approve p1… --background   # or run the approved changes as a task
+uv run prepd cancel t1… --task
+```
+
+A background task never changes your calendar, documents or issues by itself: it stops at
+`needs_approval` (or `needs_input` with a question; answer with `prepd ask "..."
+--conversation c1… --background`). If the service restarts mid-task, another worker takes
+it over; a change whose result became unknown is reported, never sent twice.
+
 ## Configuration
 
 | Setting | Flag | Default |
 | --- | --- | --- |
 | `PREPD_API_URL` | `--api-url` | `http://localhost:8000` |
 | `PREPD_AGENT_URL` | `--agent-url` | `http://localhost:8100` |
-| `PREPD_KEY` | `--key` | none; needed for `ask`, `approve`, `reject` |
+| `PREPD_KEY` | `--key` | none; needed for `ask`, `approve`, `reject`, `tasks`, `status`, `cancel` |
 | `PREPD_API_TOKEN` | `--api-token` | none; a bearer token for a private API (`gcloud auth print-identity-token`) |
 
-Exit codes: `0` done, `1` the service reported an error, `2` usage error, `3` a service could
-not be reached.
+Exit codes: `0` done, `1` the service reported an error (for `prepd status`: also a task that
+failed or was cancelled), `2` usage error, `3` a service could not be reached.
 
 ## Tests
 

@@ -13,6 +13,8 @@ Routes::
     POST /v1/proposals/{id}/approve {payload_hash} -> 200 Proposal (with outcome)
     POST /v1/proposals/{id}/reject               -> 200 Proposal
     POST /v1/conversations/{id}/cancel           -> 200 {conversation_id, cancelled_proposals}
+    POST /v1/tasks, GET /v1/tasks[/{id}], POST /v1/tasks/{id}/cancel  (background runs,
+                                                  :mod:`baskd.agent.task_api`)
 
 Errors use the API service's envelope: ``{"error": {"code", "message", "retryable"}}``.
 """
@@ -34,6 +36,7 @@ from baskd.agent.approvals import ApprovalError, approve, reject
 from baskd.agent.loop import CANCELLED_MESSAGE, Agent, Limits
 from baskd.agent.model import DEFAULT_MODEL, ClaudeModel, Model, ModelUnavailable
 from baskd.agent.store import Proposal, Store
+from baskd.agent.task_api import add_background_runs
 
 
 class AgentSettings(BaseSettings):
@@ -64,6 +67,16 @@ class AgentSettings(BaseSettings):
     #: Operator switch: when true, approvals are refused (503 writes_disabled) and nothing is
     #: written to any provider. Pending proposals stay pending and can be approved later.
     disable_writes: bool = False
+    #: Background runs (``/v1/tasks``) and the worker thread that runs them. Needs a
+    #: database that outlives the instance and CPU between requests (see DESIGN.md P9).
+    background: bool = False
+    #: A background turn is not bound by an HTTP request, so it may run longer.
+    task_timeout_seconds: float = Field(default=240.0, gt=0, le=1800)
+    #: How long a worker's claim lasts without renewal; it renews before every step.
+    task_lease_seconds: int = Field(default=120, ge=10, le=3600)
+    task_max_attempts: int = Field(default=2, ge=1, le=5)
+    max_active_tasks: int = Field(default=3, ge=1, le=50)
+    task_poll_seconds: float = Field(default=2.0, gt=0, le=60)
 
     def key_hashes(self) -> dict[str, str]:
         """sha256 hex → user id."""
@@ -132,6 +145,7 @@ def create_agent_app(
     model: Model | None = None,
     api: BaskdApi | None = None,
     store: Store | None = None,
+    start_worker: bool = True,
 ) -> FastAPI:
     settings = settings if settings is not None else AgentSettings()
     keys = settings.key_hashes()
@@ -238,6 +252,26 @@ def create_agent_app(
         return _proposal_out(reject(store, user, proposal_id))
 
     app.state.store = store
+    app.state.worker = add_background_runs(
+        app,
+        current_user,
+        store=store,
+        api=api,
+        model=model,
+        limits=Limits(
+            settings.max_model_calls, settings.max_tool_calls, settings.task_timeout_seconds
+        ),
+        timezone=settings.timezone,
+        ttl=ttl,
+        enabled=settings.background,
+        agent_disabled=settings.disable_agent,
+        writes_disabled=settings.disable_writes,
+        lease=timedelta(seconds=settings.task_lease_seconds),
+        max_attempts=settings.task_max_attempts,
+        max_active=settings.max_active_tasks,
+        poll_seconds=settings.task_poll_seconds,
+        start_worker=start_worker,
+    )
     return app
 
 

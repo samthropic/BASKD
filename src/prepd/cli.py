@@ -8,8 +8,8 @@ Configuration comes from the environment, and flags override it:
 * ``PREPD_API_TOKEN`` (``--api-token``): an optional bearer token for the API service, such as
   a Google identity token when the API is private on Cloud Run.
 
-Exit codes: 0 done, 1 the service reported an error (or nothing to approve), 2 usage error,
-3 a service could not be reached.
+Exit codes: 0 done, 1 the service reported an error (or nothing to approve, or a background
+task that failed or was cancelled), 2 usage error, 3 a service could not be reached.
 """
 
 from __future__ import annotations
@@ -17,7 +17,8 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from importlib import metadata
 from typing import TextIO
 from urllib.parse import quote
@@ -65,18 +66,43 @@ def build_parser() -> argparse.ArgumentParser:
     ask = commands.add_parser("ask", parents=[common], help="ask the agent in plain language")
     ask.add_argument("text")
     ask.add_argument("--conversation", help="continue this conversation")
+    ask.add_argument(
+        "--background",
+        action="store_true",
+        help="hand it off and return at once; check later with prepd status <task id>",
+    )
 
     approve = commands.add_parser("approve", parents=[common], help="approve a proposal")
     approve.add_argument("proposal_id")
     approve.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    approve.add_argument(
+        "--background", action="store_true", help="run the approved changes as a background task"
+    )
 
     reject = commands.add_parser("reject", parents=[common], help="reject a proposal")
     reject.add_argument("proposal_id")
 
     cancel = commands.add_parser(
-        "cancel", parents=[common], help="stop a conversation; nothing more will run"
+        "cancel", parents=[common], help="stop a conversation (or, with --task, a background task)"
     )
-    cancel.add_argument("conversation_id")
+    cancel.add_argument("conversation_id", metavar="id")
+    cancel.add_argument("--task", action="store_true", help="the id is a background task's")
+
+    commands.add_parser("tasks", parents=[common], help="list your background tasks")
+
+    task_status = commands.add_parser(
+        "status", parents=[common], help="show a background task's status and progress"
+    )
+    task_status.add_argument("task_id")
+    task_status.add_argument(
+        "--wait", action="store_true", help="wait here until it needs you or finishes"
+    )
+    task_status.add_argument(
+        "--interval", type=float, default=3.0, help="seconds between checks with --wait"
+    )
+    task_status.add_argument(
+        "--timeout", type=float, default=900.0, help="give up waiting after this many seconds"
+    )
     return parser
 
 
@@ -88,6 +114,7 @@ def main(
     stdin: TextIO | None = None,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """Run one command and return its exit code (the console script exits with it)."""
     args = build_parser().parse_args(argv)
@@ -97,6 +124,7 @@ def main(
         os.environ if env is None else env,
         stdin or sys.stdin,
         stdout or sys.stdout,
+        sleep,
     )
     err = stderr or sys.stderr
     try:
@@ -117,12 +145,14 @@ class _Cli:
         env: Mapping[str, str],
         stdin: TextIO,
         stdout: TextIO,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.args = args
         self.transport = transport
         self.env = env
         self.stdin = stdin
         self.stdout = stdout
+        self.sleep = sleep
 
     def run(self) -> int:
         command = self.args.command
@@ -133,7 +163,11 @@ class _Cli:
         if command == "approve":
             return self.approve()
         if command == "cancel":
-            return self.cancel()
+            return self.cancel_task() if self.args.task else self.cancel()
+        if command == "tasks":
+            return self.tasks()
+        if command == "status":
+            return self.status()
         return self.reject()
 
     # --- configuration ----------------------------------------------------------------
@@ -208,6 +242,11 @@ class _Cli:
     def ask(self) -> int:
         headers = self._agent_headers()
         conversation = self.args.conversation
+        if self.args.background:
+            body: JsonObject = {"text": self.args.text}
+            if conversation:
+                body["conversation_id"] = conversation
+            return self._hand_off(headers, body)
         if not conversation:
             status, answer = self.transport.send(
                 "POST", f"{self.agent_url}/v1/conversations", headers, {}
@@ -246,6 +285,12 @@ class _Cli:
             if self.stdin.readline().strip().lower() not in ("y", "yes"):
                 self._out(["Not approved. Nothing was changed."])
                 return EXIT_OK
+        if self.args.background:
+            approval = {
+                "proposal_id": proposal.get("id"),
+                "payload_hash": proposal.get("payload_hash"),
+            }
+            return self._hand_off(headers, {"approve": approval})
         status, answer = self.transport.send(
             "POST", f"{url}/approve", headers, {"payload_hash": proposal.get("payload_hash")}
         )
@@ -279,6 +324,55 @@ class _Cli:
         for pid in answer.get("cancelled_proposals") or []:
             lines.append(f"  proposal {pid} cancelled; it can no longer be approved")
         self._out(lines)
+        return EXIT_OK
+
+    # --- background tasks ------------------------------------------------------------
+
+    def _hand_off(self, headers: dict[str, str], body: JsonObject) -> int:
+        status, answer = self.transport.send("POST", f"{self.agent_url}/v1/tasks", headers, body)
+        if status != 202:
+            self._out(render.agent_error(status, answer))
+            return EXIT_SERVICE_ERROR
+        self._out(render.handed_off(answer))
+        return EXIT_OK
+
+    def tasks(self) -> int:
+        headers = self._agent_headers()
+        status, answer = self.transport.send("GET", f"{self.agent_url}/v1/tasks", headers, None)
+        if status != 200:
+            self._out(render.agent_error(status, answer))
+            return EXIT_SERVICE_ERROR
+        self._out(render.task_list(answer.get("tasks") or []))
+        return EXIT_OK
+
+    def status(self) -> int:
+        headers = self._agent_headers()
+        url = f"{self.agent_url}/v1/tasks/{quote(self.args.task_id, safe='')}"
+        waited = 0.0
+        while True:
+            status, task = self.transport.send("GET", url, headers, None)
+            if status != 200:
+                self._out(render.agent_error(status, task))
+                return EXIT_SERVICE_ERROR
+            active = task.get("status") in ("queued", "running")
+            if not (self.args.wait and active) or waited >= self.args.timeout:
+                break
+            self.sleep(self.args.interval)
+            waited += self.args.interval
+        self._out(render.task_lines(task))
+        if active and self.args.wait:
+            self._out([f"Still {task.get('status')} after {waited:.0f} s; it keeps running."])
+        return EXIT_SERVICE_ERROR if task.get("status") in ("failed", "cancelled") else EXIT_OK
+
+    def cancel_task(self) -> int:
+        headers = self._agent_headers()
+        tid = quote(self.args.conversation_id, safe="")
+        url = f"{self.agent_url}/v1/tasks/{tid}/cancel"
+        status, answer = self.transport.send("POST", url, headers, {})
+        if status != 200:
+            self._out(render.agent_error(status, answer))
+            return EXIT_SERVICE_ERROR
+        self._out(render.task_lines(answer))
         return EXIT_OK
 
 

@@ -88,6 +88,15 @@ uv run prepd ask "Set up a 30-minute retro next Friday at 2pm about launch feedb
 uv run prepd approve <proposal id>     # shows the exact changes first
 ```
 
+Or hand a request off and come back to it (background runs, once enabled on the service):
+
+```bash
+uv run prepd ask --background "Prepare next Friday's retro"   # prints a task id; you can leave
+uv run prepd tasks                    # * marks tasks that need you or finished since you looked
+uv run prepd status <task id> --wait  # progress; waits until it needs you or finishes
+uv run prepd cancel <task id> --task
+```
+
 The deployed agent writes to the team's shared test accounts (Google Calendar, Dropbox,
 Trello); every user sees the same calendar (Level 4 is not done).
 
@@ -119,19 +128,31 @@ uv run prepd prep --title ... --start ... --end ... --agenda ...   # no agent, n
 | `POST /v1/proposals/{id}/approve` `{"payload_hash"}` | Run that exact version once; returns the outcome per step |
 | `POST /v1/proposals/{id}/reject` | Reject it |
 | `POST /v1/conversations/{id}/cancel` | Stop the conversation: pending proposals become `cancelled`, an in-flight turn stops before its next action, and no new turns start. Changes already made stay; cancelling does not undo them (`prepd cancel <conversation id>`) |
+| `POST /v1/tasks` `{"text", "conversation_id"?}` | Hand a turn off: `202` with a task id, at once. A worker runs it; the user can disconnect. Optional `Idempotency-Key` header: a repeat returns the same task (`prepd ask --background`) |
+| `POST /v1/tasks` `{"approve": {"proposal_id", "payload_hash"}}` | Run an approval in the background; same hash check as the approve route (`prepd approve --background`) |
+| `GET /v1/tasks` | Your recent tasks; `attention: true` marks those that need you or finished since you last read them (`prepd tasks`) |
+| `GET /v1/tasks/{id}` | `status` (`queued`, `running`, `needs_input`, `needs_approval`, `done`, `failed`, `cancelled`), `message`, progress `events`, the live `proposal` and its `expires_at` (`prepd status <id> [--wait]`) |
+| `POST /v1/tasks/{id}/cancel` | Queued: cancelled, nothing ran. Running turn: stops before its next model call or read, and any proposal it made is withdrawn. Running approval: the changes finish and stay. Waiting for approval: the proposal is withdrawn (`prepd cancel <id> --task`) |
 
 Every route but `/health` needs `Authorization: Bearer <access key>`; the service stores only
 SHA-256 hashes of keys. Errors use the envelope below with codes `unauthorized` (401),
 `not_found` (404, also for another user's ids), `proposal_changed`, `proposal_not_pending` and
 `conversation_cancelled` and `event_exists` (409), `model_unavailable`, `agent_disabled`,
-`writes_disabled` and `calendar_check_failed` (503).
+`writes_disabled` and `calendar_check_failed` (503). Background runs add
+`conversation_busy` and `idempotency_key_reused` (409), `too_many_tasks` (429) and
+`background_disabled` (503); a task that fails says why in `result.code` (`stopped`,
+`interrupted`, `outcome_uncertain`, `model_unavailable`, ...).
 
 Agent settings (`BASKD_AGENT_*`): `KEYS`, `ANTHROPIC_API_KEY`, `MODEL` (default
 `claude-opus-5-5`, with server-side fallbacks on), `EFFORT`, `API_URL`, `API_AUDIENCE` (on Cloud
 Run: call the private API with an identity token), `DB_PATH`, `DATABASE_URL` (a
 `postgresql://` URL; wins over `DB_PATH`), `MAX_MODEL_CALLS` (6),
 `MAX_TOOL_CALLS` (8), `TIMEOUT_SECONDS` (90), `PROPOSAL_TTL_MINUTES` (30), `DISABLE_AGENT`
-(stop new model turns), `DISABLE_WRITES` (refuse approvals; nothing is written). Without
+(stop new model turns), `DISABLE_WRITES` (refuse approvals; nothing is written),
+`BACKGROUND` (accept `/v1/tasks` and run the worker; off by default), `TASK_TIMEOUT_SECONDS`
+(240, a background turn's wall-clock limit), `TASK_LEASE_SECONDS` (120), `TASK_MAX_ATTEMPTS`
+(2, takeovers before a task that stored nothing fails), `MAX_ACTIVE_TASKS` (3 per user),
+`TASK_POLL_SECONDS` (2). Without
 `uv sync` activating the environment, run the CLI as `uv run prepd ...`.
 
 **Known limitations:** one shared developer account per vertical (every user's meetings land
