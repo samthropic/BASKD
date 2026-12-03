@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from baskd.agent.api_client import ApiError, BaskdApi, events_for_model
+from baskd.agent.api_client import CONNECTION_CODES, ApiError, BaskdApi, events_for_model
 from baskd.agent.model import Message, Model, ToolCall
 from baskd.agent.store import Proposal, Store
 from baskd.agent.tools import (
@@ -242,8 +242,11 @@ class Agent:
                 args.window_start, args.window_end, self._limits.max_events
             )
         except ApiError as error:
+            # Our own fixed text for a missing connection, so the model can tell the user
+            # what to run. Other messages may quote provider data and stay out.
+            hint = f" {error.message}" if error.code in CONNECTION_CODES else ""
             return _Outcome(
-                f"Calendar read failed ({error.code}); retryable={error.retryable}.",
+                f"Calendar read failed ({error.code}); retryable={error.retryable}.{hint}",
                 False,
                 error.code,
             )

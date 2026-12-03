@@ -70,6 +70,43 @@ def build_issues(settings: Settings) -> IssueProvider:
     raise ValueError(f"Unknown issue implementation {choice!r}")  # pragma: no cover
 
 
+def build_user_storage(settings: Settings, access_token: str) -> DocumentStorage:
+    """The configured team's Dropbox storage, acting as the user who owns ``access_token``.
+
+    Only the short-lived access token is handed to the SDK: renewing it is the connection
+    service's job, so a replacement token is always stored before it is used. The process
+    environment (``DROPBOX_*``, the shared developer account) is not read.
+    """
+    choice = settings.workflow_storage
+    if choice not in ("team3", "team1"):
+        raise ValueError(f"{choice!r} storage is not built from a user's token")
+    import dropbox
+
+    sdk = _without_retries(dropbox.Dropbox(oauth2_access_token=access_token))
+    if choice == "team3":
+        from dropbox_client_impl import DropboxClient, DropboxDocumentStorage
+
+        return DropboxDocumentStorage(client=DropboxClient(dbx=sdk))
+    from team1_dropbox import Team1DropboxStorage
+
+    return Team1DropboxStorage(client=sdk)
+
+
+def build_user_issues(
+    settings: Settings, *, api_key: str, token: str, list_id: str
+) -> IssueProvider:
+    """Team 4's Trello provider, acting as the user who owns ``token``, on their chosen list.
+
+    All three values are passed explicitly; an empty one fails the call
+    (``service_not_configured``) instead of falling back to ``TRELLO_*`` in the environment.
+    """
+    if settings.workflow_issues != "team4":
+        raise ValueError(f"{settings.workflow_issues!r} issues are not built from a user's token")
+    from team_4_issue_tracker_trello import TrelloIssueProvider
+
+    return TrelloIssueProvider(api_key=api_key, token=token, list_id=list_id)
+
+
 def _without_retries(sdk: Any) -> Any:
     """The same Dropbox SDK client with its own retries turned off.
 

@@ -72,13 +72,25 @@ uv run prepd ask "Make it 4pm instead" --conversation c1…
 `prepd approve` sends the version (`payload_hash`) of the proposal it just showed you, so the
 service applies exactly what you saw; if the proposal changed in the meantime it refuses.
 
+## Your account
+
+`prepd login` signs you in with Google in your browser and keeps the session in your
+operating system's credential store; `prepd logout` (or `--all`) ends it on the server.
+`prepd connections`, `prepd connect google|dropbox|trello` and `prepd disconnect <provider>`
+manage your own provider accounts; `prepd whoami`, `prepd sessions` and
+`prepd token create|list|revoke` cover the rest. The browser steps come back to
+`127.0.0.1:8765` on your machine. The full walk-through is in the repository README,
+"Getting started with your own accounts". These commands need a deployment with sign-in
+switched on.
+
 ## Configuration
 
 | Setting | Flag | Default |
 | --- | --- | --- |
 | `PREPD_API_URL` | `--api-url` | `http://localhost:8000` |
 | `PREPD_AGENT_URL` | `--agent-url` | `http://localhost:8100` |
-| `PREPD_KEY` | `--key` | none; needed for `ask`, `approve`, `reject` |
+| `PREPD_KEY` | `--key` | none. A personal access token for scripts; without it the session saved by `prepd login` is used |
+| `PREPD_CREDENTIALS_FILE` | | none. Keep the session in this file (owner-readable only) instead of the OS credential store, for machines without one |
 | `PREPD_API_TOKEN` | `--api-token` | none; a bearer token for a private API (`gcloud auth print-identity-token`) |
 
 Exit codes: `0` done, `1` the service reported an error, `2` usage error, `3` a service could

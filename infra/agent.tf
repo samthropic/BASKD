@@ -259,6 +259,26 @@ resource "google_cloud_run_v2_service" "agent" {
           }
         }
       }
+      # Level 4 (auth.tf): set only with user_auth.
+      dynamic "env" {
+        for_each = local.agent_user_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = local.agent_user_secret_env
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.auth[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
       env {
         name  = "BASKD_AGENT_KEYS"
         value = var.agent_keys
@@ -291,6 +311,7 @@ resource "google_cloud_run_v2_service" "agent" {
   depends_on = [
     google_secret_manager_secret_iam_member.agent_reads_model_key,
     google_secret_manager_secret_iam_member.agent_reads_database_url,
+    google_secret_manager_secret_iam_member.auth_readers,
     google_project_iam_member.agent_sql_client,
   ]
 }

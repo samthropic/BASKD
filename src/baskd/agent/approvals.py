@@ -18,7 +18,7 @@ import hmac
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from baskd.agent.api_client import ApiError, BaskdApi
+from baskd.agent.api_client import CONNECTION_CODES, ApiError, BaskdApi
 from baskd.agent.store import Proposal, Store
 
 
@@ -94,6 +94,9 @@ def _refuse_duplicate(store: Store, api: BaskdApi, proposal: Proposal) -> None:
     try:
         events = api.list_events(start, end, 50)
     except ApiError as error:
+        if error.code in CONNECTION_CODES:
+            # Nothing ran and the proposal stays pending: connect, then approve again.
+            raise ApprovalError(409, error.code, error.message) from error
         raise ApprovalError(
             503,
             "calendar_check_failed",
