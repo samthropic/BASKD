@@ -200,8 +200,10 @@ run the script again; the service picks up the latest version on its next revisi
 
 ## 9. Level 4.1: sign-in and per-user connections
 
-Nothing here has been done yet. Until it is, the deployed services keep running in
-shared-account mode (`user_auth = false`), exactly as before. Do the steps in order; each
+**Done for prod on Dec 3** (there is no staging environment, so 9.6 went straight to prod) and
+checked end to end: sign-in, all three connections, and one approved proposal that landed only
+in the signed-in user's own calendar, Dropbox and Trello. What surprised us is written into
+the steps below. Before that, the services ran in shared-account mode (`user_auth = false`). Do the steps in order; each
 value goes into the team password manager and Secret Manager, never into the repository, an
 issue, a PR or chat. One redirect URI is used everywhere: `http://127.0.0.1:8765/callback`
 (the `prepd` client listens there while a browser step runs).
@@ -223,12 +225,16 @@ issue, a PR or chat. One redirect URI is used everywhere: `http://127.0.0.1:8765
 create an app with **Scoped access** and, if you can, **App folder** access (Prepd then sees
 only its own folder). Permissions: `account_info.read`, `files.metadata.read`,
 `files.content.read`, `files.content.write`. Redirect URI
-`http://127.0.0.1:8765/callback`. Copy the app key and app secret. While the app is in
-development status only 50 users can link it; apply for production before a wider audience.
+`http://127.0.0.1:8765/callback`. Copy the app key and app secret. On the **Settings** tab, under *Development users*, click
+**Enable additional users**: until you do, only the app's owner can link it, and everyone else
+gets "This app has reached its user limit". After that a development app takes up to 500
+users; apply for production before a wider audience. (Prod reuses the HW3 app,
+`baskd-hw3-team7`, so its existing `dropbox-app-secret` already holds the secret.)
 
 **9.3 Trello key.** In the [Trello Power-Up admin](https://trello.com/power-ups/admin): create
 a Power-Up (or reuse the HW3 one), open **API key**, copy the key. It is not a secret. Users
-authorize it themselves in `prepd connect trello`; no shared token is involved.
+authorize it themselves in `prepd connect trello`; no shared token is involved. (Prod reuses
+the HW3 key from the `trello-api-key` secret.)
 
 **9.4 Keys the services need.**
 
@@ -250,13 +256,27 @@ empty secrets; names for `prod`, staging adds `-staging` after `baskd`):
 gcloud secrets versions add baskd-assertion-private-key --data-file=secrets/assertion/assertion-private.pem
 printf %s '<fernet key>'           | gcloud secrets versions add baskd-token-encryption-keys --data-file=-
 printf %s '<google client secret>' | gcloud secrets versions add baskd-google-oauth-client-secret --data-file=-
-printf %s '<dropbox app secret>'   | gcloud secrets versions add baskd-dropbox-app-secret --data-file=-
-gcloud sql users set-password baskd_api --instance=baskd-agent --prompt-for-password
+gcloud sql databases create connections --instance=baskd-agent
+gcloud sql users create baskd_api --instance=baskd-agent --prompt-for-password
 printf %s 'postgresql://baskd_api:<password>@/connections?host=/cloudsql/<connection name>' \
   | gcloud secrets versions add baskd-connections-database-url --data-file=-
 ```
 
-**9.6 Switch it on.** In the Terraform variables: `user_auth = true`, `agent_database =
+Then import both, or the next apply tries to create them and fails (Cloud SQL refuses a
+PostgreSQL user without a password, as for the agent's user):
+
+```bash
+cd infra
+terraform import -var-file=prod.tfvars 'google_sql_database.connections[0]' projects/baskd-calendar/instances/baskd-agent/databases/connections
+terraform import -var-file=prod.tfvars 'google_sql_user.connections[0]' baskd-calendar/baskd-agent/baskd_api
+```
+
+**9.6 Switch it on.** First make sure the API service runs an image with the Level 4.1 code:
+Terraform ignores the API image (`deploy.yml` sets it from a release tag), and an API without
+it loses the shared credentials without understanding sign-in. On Dec 3 we moved it by hand
+(`gcloud run deploy baskd --image <digest> --no-traffic --tag rc-…`, then
+`gcloud run services update-traffic baskd --to-latest`); serving `LATEST` also means the
+revision Terraform creates next gets the traffic. In the Terraform variables: `user_auth = true`, `agent_database =
 true`, `assertion_public_key` (contents of `assertion-public.pem`), `google_oauth_client_id`,
 `dropbox_app_key`, `trello_api_key`, and optionally `signup_allowlist`. Apply to **staging**
 first. From then on the API no longer receives the shared Dropbox and Trello credentials, and
@@ -274,10 +294,10 @@ update both the secret and `assertion_public_key`, apply. The encryption key: ad
 *in front* of the old one (`new,old`), then drop the old one after every user has
 reconnected or the rows have been re-encrypted.
 
-- [ ] Google consent screen in Testing, with teammates and course staff as test users
-- [ ] Google OAuth client (Web application) with the loopback redirect URI
-- [ ] Dropbox app with the four permissions and the redirect URI
-- [ ] Trello API key
-- [ ] Assertion key pair and token-encryption key generated; all five secrets have a version
-- [ ] `user_auth = true` applied to staging, then prod
+- [x] Google consent screen in Testing, with teammates and course staff as test users (Dec 3: 10 users)
+- [x] Google OAuth client (Web application) with the loopback redirect URI
+- [x] Dropbox app with the four permissions, the redirect URI and additional users enabled
+- [x] Trello API key
+- [x] Assertion key pair and token-encryption key generated; all five secrets have a version
+- [x] `user_auth = true` applied to prod (no staging environment exists)
 - [ ] An outsider completed the getting-started page end to end
