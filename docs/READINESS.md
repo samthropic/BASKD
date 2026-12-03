@@ -5,7 +5,7 @@ not exist yet, the row says **not done** and names a proposed owner.
 
 | | |
 | --- | --- |
-| **Release candidate** | `main` at `b902fb8` (Levels 4.1, 4.2, 5 and background runs, #95, #101–#103). Since Dec 3 both services run the image built from `0937685` (`sha256:0221873…`; #103 changed only Terraform), with Cloud SQL state and Google sign-in on. The measurements below were taken before that, on the combined branch |
+| **Release candidate** | `main` at `b902fb8` (Levels 4.1, 4.2, 5 and background runs, #95, #101–#103). Since Dec 3 both services run the image built from `0937685` (`sha256:0221873…`; #103 changed only Terraform), with Cloud SQL state and Google sign-in on. The local measurements (§2.2, §2.3, §5.1) were taken before that, on the combined branch; §2.4 and §4.2 were measured on prod on Dec 3 |
 | **Environment measured** | Local only: one macOS laptop (Apple Silicon), Python 3.12, one uvicorn worker per service, API on the memory provider, agent on the test-only scripted model (§2.1) |
 | **Deployed product** | Agent `baskd-agent` at https://baskd-agent-2h3zmmmvma-ue.a.run.app (public, Prepd access keys, max 1 instance, concurrency 10, `claude-opus-5-5`); API `baskd` (private, identity tokens). Project `baskd-calendar`, region `us-east1` |
 | **Record written** | 2026-12-02 (Arda, with Claude Code). Owners below are **proposals**; each owner accepts or swaps (AGENTS.md §1) |
@@ -138,24 +138,43 @@ throughput but **admission and spend**: the per-user turn limit and the spend li
 Our code itself has no limit that returns a clear "try later" today; that is a finding, not a
 pass.
 
-### 2.4 Follow-up: a deployed run (not done)
+### 2.4 Deployed run (Dec 3)
 
-Not run: it spends real model money (§3: about $0.022 per task) and writes events, agenda files
-and cards into the shared Google, Dropbox and Trello accounts other teams use this week. Proposed
-owner **Sam** (holds the model key), with Bryant applying the keys. Steps:
+Run on Dec 3 against prod (`baskd-agent-00010-q8p`, Cloud SQL state, Google sign-in on, real
+model `claude-opus-5-5`, real Google Calendar, Dropbox and Trello). Since Level 4.1, operator
+keys no longer act for a shared account, so the run used one **personal access token** (scopes
+`chat` and `approve`, one day, revoked right after) of a teammate's own account. All virtual
+users act as that one person, so every approved task wrote into that person's own calendar,
+Dropbox and Trello. `--slots-from` gives each task its own title (`Load test #N`) and free
+half-hour; a fixed request would hit the approval's duplicate check after the first task.
+Output: [`readiness/deployed-3users-5min.txt`](readiness/deployed-3users-5min.txt) /
+[`.json`](readiness/deployed-3users-5min.json).
 
 ```bash
-uv run python scripts/load_prepd.py keygen --users 3 --out /tmp/prepd-deployed-keys.tsv  # prints hashes
-# add the printed hashes to agent_keys in prod.tfvars, terraform apply (infra/README.md)
+PREPD_AGENT_URL=https://baskd-agent-2h3zmmmvma-ue.a.run.app \
+  uv run prepd token create --name load-test --days 1 --scope chat --scope approve
+# save it as "<name><TAB><token>" in a file outside the repo, then:
 uv run python scripts/load_prepd.py run --url https://baskd-agent-2h3zmmmvma-ue.a.run.app \
-  --keys /tmp/prepd-deployed-keys.tsv --users 3 --duration 300 --task-interval 100 \
-  --poll-interval 2 --approval-wait 10 --out docs/readiness/deployed-3users-5min
-# then remove the load keys from agent_keys and apply; delete the "Load test ..." events,
-# agenda files and Trello cards the run created (titles start with "Load test")
+  --keys <file> --users 3 --duration 300 --task-interval 100 --poll-interval 5 \
+  --approval-wait 10 --ramp 30 --slots-from 2026-12-14 --out docs/readiness/deployed-3users-5min
+uv run prepd token revoke <token id>   # and delete the "Load test #N" events, agendas and cards
 ```
 
-Budget: 3 users x 3 tasks x $0.022 ≈ $0.20. Run it before widening access beyond the sister
-teams (§6).
+| Measure | Result | Objective | Met? |
+| --- | --- | --- | --- |
+| Requests | 186 in 300 s; **0 errors, 0 timeouts, 0 rate-limited** | < 1% | yes |
+| Tasks | **9 started, 9 correct** (executed, outcome ok, event id returned) | 100% | yes |
+| Time to first reply (n = 9) | p50 7.1 s, **p95 9.1 s** | p95 ≤ 15 s | yes |
+| Task completion excl. review (n = 9) | p50 10.2 s, **p95 12.1 s** | p95 ≤ 45 s | yes |
+| Approval execution (n = 9) | p50 2.5 s, **p95 2.9 s** (Calendar check + create, Dropbox, Trello) | p95 ≤ 10 s | yes |
+| Ordinary reads (n = 168) | p50 46 ms, **p95 120 ms**, p99 167 ms | p95 ≤ 300 ms, p99 ≤ 1 s | yes |
+
+**Reading it.** Deployed, a turn costs about 2 s more than the local scripted run (real model
+spread, Cloud SQL, the API hop) and an approval about 2.5 s (real providers), well inside the
+objectives. Reads stay fast while turns run. Limits: 9 tasks is a tiny sample (p95 and p99 are
+the slowest task); concurrency never passed 1 turn and 3 tasks, so this says nothing about the
+10-request limit, which §2.3 and §3 cover by reasoning only. Model spend was about $0.20.
+The 2-user run during the rollback drill (§4.2) adds 6 more tasks, all correct.
 
 ## 3. Capacity across the request path
 
@@ -278,8 +297,35 @@ What a rollback cannot undo: events, agenda files and cards an approved run crea
 EXISTS`), so a schema change must stay readable by the previous version. **Special case:**
 rolling back from a Cloud SQL revision (#95) to a SQLite one (v0.4.0) hides every pending
 proposal in Cloud SQL; roll back to a revision that still has `BASKD_AGENT_DATABASE_URL`.
-Rollback drill on the agent: **to rehearse, owner Dan** (on a revision pair after #95 is
-applied).
+**Warm the target first.** The agent allows one instance per revision and scales to zero, so the
+previous revision is usually cold. Moving traffic to a cold revision makes Cloud Run answer
+`429` (no instance available) until it starts. Before `update-traffic`, give it a tag and wake it:
+
+```bash
+gcloud run services update-traffic baskd-agent --project baskd-calendar --region us-east1 \
+  --set-tags warm=<previous-revision>
+curl -fsS https://warm---baskd-agent-2h3zmmmvma-ue.a.run.app/health
+# now update-traffic as above, then: --remove-tags warm
+```
+
+**Drill, Dec 3** (with the 2-user load of §2.4 running throughout,
+[`readiness/deployed-rollback-drill-2users.txt`](readiness/deployed-rollback-drill-2users.txt) /
+[`.json`](readiness/deployed-rollback-drill-2users.json)). The previous revision (`00009`) predates
+sign-in and cannot serve with the API in user mode, so the "bad release" was a harmless new
+revision: the same image plus one marker variable.
+
+| Step (UTC) | What | Effect on the load |
+| --- | --- | --- |
+| 15:43:04–15:43:49 | Release: `gcloud run services update --update-env-vars BASKD_AGENT_RELEASE_DRILL=dec3` → `00011`, 100% after its probe passed | none: no errors, no stall |
+| 15:43:54–15:44:02 | **Rollback**: `update-traffic --to-revisions baskd-agent-00010-q8p=100` (8 s). `00010` was cold | **3 requests answered 429** (2 load reads, 1 health check), one read waited 21 s; first instance up at 15:44:00, `200` in 80–190 ms from 15:44:29 |
+| 15:48:17 | Back to a clean state: `--remove-env-vars` with `--no-traffic --tag restore` → `00013` (same configuration as `00010`), woken through its tag | — |
+| 15:48 | `update-traffic --to-latest --remove-tags restore` on the **warm** revision, probing `/health` every second | **25 of 25 probes `200`** |
+
+Load result across the drill: 251 requests, 0 errors, 0 timeouts, 2 rate-limited (the 429s
+above), **6 of 6 tasks correct**. Recovery took 8 s of `gcloud` plus about 30 s of cold start.
+Warming first removed the errors. Afterwards the agent serves `LATEST` (`00013`). A targeted
+`terraform plan` shows only the revision name, which gcloud set and the next apply clears. Rollback
+drill: **done Dec 3**.
 
 ### 4.3 Alerts and dashboard (Terraform, tested offline, not applied)
 
@@ -373,7 +419,7 @@ other ports of the same machine.
 | **API down** 40–80 s ([txt](readiness/rehearsal-api_down.txt)) | Approvals refused with nothing written (`calendar_check_failed`); proposals stay `pending` and can be approved after recovery | **10 approvals answered `503 calendar_check_failed`; those 10 proposals stayed `pending`** (none `executing` or half-done); after 80 s new approvals executed. Turns kept answering: the `list_events` tool failed and the scripted model proposed anyway | As designed for approvals. *Finding:* the real model, told the calendar read failed, may still propose a time without checking conflicts; the eval has no case for it (owner Arda: add an eval case) |
 | **Provider failure mid-approval** (storage failing) 40–80 s ([txt](readiness/rehearsal-provider_failure.txt)) | Run recorded `failed` at `save_agenda` with the created event kept; nothing stuck; resume does not duplicate | **10 approvals returned `200` with status `failed`** (the run, not the request, failed); 0 stuck, 0 unexpected errors; 26 executed otherwise. Outcome shape (failed step, event kept, resume without duplicates) is asserted by `test_failed_step_keeps_completed_steps_and_tells_the_model` | As designed. Note for operators: these failures are **invisible to the 5xx alert** (the approval answer is 200); see §4.3 gap on per-operation telemetry |
 | **Restart while pending** (SIGKILL at 45 s, back at 47 s) ([txt](readiness/rehearsal-restart_pending.txt)) | Pending proposals survive in the database and can be approved after the restart | **36 of 36 tasks correct**, including every task whose 20 s review spanned the kill; the only errors were 4 reads that hit the 2 s gap (`ConnectError`); 36 `executed`, none stuck | As designed with SQLite; on Cloud SQL after #95 the same holds (`tests/unit/test_agent_store.py` runs the contract on both). The kill did not land inside an approval, so the stuck-`executing` case was rehearsed separately (§5.2) |
-| **Kill switch during load**: `DISABLE_AGENT` at 40 s, `DISABLE_WRITES` at 80 s, neither at 120 s ([txt](readiness/rehearsal-kill_switch.txt)) | Disabled agent: messages `503 agent_disabled`, reads and approvals work. Disabled writes: approvals `503 writes_disabled`, proposals stay pending. Off: normal | **12 `agent_disabled`** (6 tasks), **6 `writes_disabled` with those 6 proposals left `pending`**; reads and approvals worked while the agent was off; normal again after 120 s. 30 `ConnectError`s came from our local restart gaps (≈ 2 s each) | Switches work as designed. Locally a flip is a process restart; on Cloud Run it is a new revision with traffic moved after the probe passes, so no gap is expected, **not verified** (owner Dan, with the rollback drill) |
+| **Kill switch during load**: `DISABLE_AGENT` at 40 s, `DISABLE_WRITES` at 80 s, neither at 120 s ([txt](readiness/rehearsal-kill_switch.txt)) | Disabled agent: messages `503 agent_disabled`, reads and approvals work. Disabled writes: approvals `503 writes_disabled`, proposals stay pending. Off: normal | **12 `agent_disabled`** (6 tasks), **6 `writes_disabled` with those 6 proposals left `pending`**; reads and approvals worked while the agent was off; normal again after 120 s. 30 `ConnectError`s came from our local restart gaps (≈ 2 s each) | Switches work as designed. Locally a flip is a process restart; on Cloud Run it is a new revision with traffic moved after the probe passes, so no gap is expected. **Checked Dec 3 in the rollback drill (§4.2): a new revision took traffic with no errors; moving traffic to a cold revision did not (3 × 429) until it was warmed first** |
 
 ### 5.2 Run as tests
 
@@ -388,11 +434,11 @@ other ports of the same machine.
   (`test_timeout_after_the_write_is_uncertain_and_retry_makes_no_second_event`), token failure,
   isolation between users, cancel. All pass in `make check`.
 
-### 5.3 Need prod (not done)
+### 5.3 Need prod
 
 | Rehearsal | Procedure | Proposed owner |
 | --- | --- | --- |
-| Agent rollback drill (and whether a switch flip drops requests) | §4.2, on two revisions after #95 is applied; run `scripts/load_prepd.py` with 2 users during it | Dan |
+| Agent rollback drill (and whether a switch flip drops requests) | **Done Dec 3** (§4.2): no errors on release, 3 × 429 rolling back to a cold revision, none once warmed | — |
 | Cloud SQL backup restore into a disposable instance | §4.4 | Bryant |
 | Alert reaches the inbox and clears | apply §4.3; flip `DISABLE_AGENT` and send 20 messages (each answers 503), confirm the email, flip back, confirm it closes | Bryant |
 | Game day by someone who did not write this runbook | pick two of §5.1, inject in a local or staging stack, they recover using only this document | Dan |
@@ -414,13 +460,13 @@ restarts once #95 is applied.
 | Promised workload, local | Ready | — | §2.2 | Arda | done |
 | Overload (3x burst), local | Ready locally (§2.3); no app-level admission limit | Deployed: queueing beyond 10 slots, and spend | Per-user limit and spend limit (rows below) | Arda | done |
 | Model outage, API down, provider failure, restart, kill switch | Ready (rehearsed locally) | §5 | Runbook §4.4 | Arda | done |
-| Deployed load run (small) | Needs doing before stage 2 | Unknown Cloud Run/Cloud SQL latency | §2.4 command | Sam | Dec 4 |
+| Deployed load run (small) | **Done** Dec 3 (§2.4): 9 + 6 tasks correct, first reply p95 9.1 s, approval p95 2.9 s | Unknown Cloud Run/Cloud SQL latency | §2.4 command | Arda | done |
 | Per-user limit on agent turns | Deployed Dec 3 with Levels 4.1 and 4.2: 20 model-calling messages per account per minute, and a daily token budget per account ([DESIGN.md P11](../DESIGN.md#p11-level-5-launch-readiness)); not yet measured under load | One user can spend the budget or fill the 10 slots | `429 rate_limited` with `Retry-After`, `429 token_budget_exceeded`; keys stay revocable | Karthik | Dec 4 |
 | Stuck `executing` released automatically (startup sweep) | Needs fixing | A proposal killed mid-run stays stuck until an operator runs §4.4 | Runbook SQL (tested) | Karthik | Dec 5 |
 | Eval case: calendar read fails, model still proposes | Needs doing | A proposal that ignores existing meetings | Approval's duplicate check still runs | Arda | Dec 4 |
 | Kill switches as Terraform variables | Needs fixing | An apply silently re-enables a switched-off agent | Check before applying (§4.1) | Bryant | Dec 4 |
 | Per-operation agent latency and run outcomes in Monitoring | Needs fixing | Turn latency hidden among fast reads; failed runs answer 200 and never page (§5.1) | Load-test numbers until then | Karthik | Dec 5 |
-| Rollback drill on the agent | To rehearse | Slow recovery from a bad release | §4.2 procedure | Dan | Dec 4 |
+| Rollback drill on the agent | **Done** Dec 3 (§4.2); warm the target revision first | Slow recovery from a bad release | §4.2 procedure | Arda | done |
 | Cloud SQL restore drill | To rehearse | Unknown RTO; up to 24 h of agent state lost | §4.4 procedure; consider point-in-time recovery | Bryant | Dec 4 |
 | Game day with a teammate who did not write this runbook | To rehearse | Runbook gaps found during a real incident | Rerun §5 scenarios with them driving | Dan | Dec 5 |
 | Launch-week coverage | Proposed | No one answers | Arda (Mon–Tue), Sam (Wed), Karthik (Thu), Dan (Fri); escalation: Bryant (infra); users report in the course Slack thread / GitHub issues | team | Dec 2 |

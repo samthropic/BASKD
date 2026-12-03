@@ -38,6 +38,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +80,7 @@ class Run:
     in_flight_tasks: int = 0
     in_flight_turns: int = 0
     gauges: list[tuple[float, int, int]] = field(default_factory=list)
+    next_slot: int = 0
 
     def now(self) -> float:
         return time.monotonic() - self.t0
@@ -98,6 +100,7 @@ class Config:
     retries: int
     bucket: float
     verify_api: str | None
+    slots_from: date | None = None
 
 
 Response = tuple[int, dict[str, Any]]
@@ -221,7 +224,7 @@ async def _journey(
                 "POST",
                 f"/v1/conversations/{cid}/messages",
                 key,
-                {"text": "Set up sprint planning next Tuesday 10am for 30 minutes"},
+                {"text": request_text(run, cfg)},
                 timeout=cfg.turn_timeout,
             )
         finally:
@@ -261,6 +264,32 @@ async def _journey(
         task.result = f"failed:approve:{_code(approved)}:{status}"
         return
     task.result = await _verify(checked, proposal, api)
+
+
+#: Default request: fine for the scripted model, which ignores it.
+FIXED_REQUEST = "Set up sprint planning next Tuesday 10am for 30 minutes"
+
+
+def request_text(run: Run, cfg: Config) -> str:
+    """What a task asks for. With ``slots_from`` every task gets its own title and free
+    half-hour (weekdays 9:00-17:00 from that date), so a real model and a real calendar see
+    distinct requests instead of one duplicate; titles start with "Load test" for cleanup."""
+    if cfg.slots_from is None:
+        return FIXED_REQUEST
+    n = run.next_slot
+    run.next_slot += 1
+    day, slot = cfg.slots_from, n
+    while True:
+        if day.weekday() < 5:
+            if slot < 16:
+                break
+            slot -= 16
+        day += timedelta(days=1)
+    minutes = 9 * 60 + 30 * slot
+    return (
+        f"Create a 30-minute meeting titled 'Load test #{n + 1}' on {day:%A %B %d, %Y} at "
+        f"{minutes // 60:02d}:{minutes % 60:02d} Eastern time. No attendees."
+    )
 
 
 async def _verify(
@@ -530,6 +559,11 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--retries", type=int, default=1)
     r.add_argument("--bucket", type=float, default=60, help="timeline bucket in seconds")
     r.add_argument("--verify-api", help="API base URL to read created events back (local only)")
+    r.add_argument(
+        "--slots-from",
+        type=date.fromisoformat,
+        help="give each task its own 'Load test #N' half-hour from this date (deployed runs)",
+    )
     r.add_argument("--out", type=Path, help="write <out>.json and <out>.txt")
     return p
 
@@ -552,6 +586,7 @@ def main(argv: list[str] | None = None) -> int:
         retries=args.retries,
         bucket=args.bucket,
         verify_api=args.verify_api,
+        slots_from=args.slots_from,
     )
     run = asyncio.run(execute(cfg, read_keys(args.keys)))
     summary = summarize(run, cfg)
@@ -559,7 +594,7 @@ def main(argv: list[str] | None = None) -> int:
     print(text)
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.with_suffix(".json").write_text(json.dumps(summary, indent=2) + "\n")
+        args.out.with_suffix(".json").write_text(json.dumps(summary, indent=2, default=str) + "\n")
         args.out.with_suffix(".txt").write_text(text)
     return 0
 

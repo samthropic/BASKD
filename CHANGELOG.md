@@ -7,6 +7,11 @@ Release notes on GitHub are built from the matching section here.
 ## [Unreleased]
 
 ### Added
+- First load test against the deployed agent and a rollback drill under load, Dec 3
+  (`docs/READINESS.md` §2.4 and §4.2): 15 of 15 tasks correct, first reply p95 9.1 s. Rolling
+  back to a cold revision answered 429 for a few seconds, so the runbook now warms the target
+  revision first. `scripts/load_prepd.py --slots-from` gives each task its own title and slot,
+  so runs against a real calendar don't trip the duplicate check.
 - **Level 4.1, securing the service** (DESIGN.md P9):
   - **Accounts and sign-in.** `prepd login` signs in with Google (OpenID Connect, authorization
     code + PKCE through the system browser and a loopback redirect). Each sign-in maps to a
