@@ -35,7 +35,7 @@ from baskd.agent.api_client import BaskdApi, HttpBaskdApi, metadata_identity_tok
 from baskd.agent.approvals import ApprovalError, approve, reject
 from baskd.agent.auth import Authenticator, RateLimiter, SignIn
 from baskd.agent.auth_routes import AgentAuth
-from baskd.agent.loop import CANCELLED_MESSAGE, Agent, Limits
+from baskd.agent.loop import CANCELLED_MESSAGE, Agent, Limits, TokenBudgetExceeded
 from baskd.agent.model import DEFAULT_MODEL, ClaudeModel, Model, ModelUnavailable
 from baskd.agent.store import Proposal, Store
 from baskd.identity import AssertionSigner
@@ -64,6 +64,8 @@ class AgentSettings(BaseSettings):
     max_tool_calls: int = Field(default=8, ge=1, le=30)
     timeout_seconds: float = Field(default=90.0, gt=0, le=600)
     proposal_ttl_minutes: int = Field(default=30, ge=1, le=24 * 60)
+    #: Model tokens (input + output) per user per UTC day; past it, turns get 429.
+    daily_token_budget: int = Field(default=300_000, ge=1_000)
     #: Operator switch: when true, new requests to the model are refused (reads of stored
     #: proposals and approvals of pending ones still work).
     disable_agent: bool = False
@@ -196,7 +198,12 @@ def create_agent_app(
             model=settings.model,
             effort=settings.effort,
         )
-    limits = Limits(settings.max_model_calls, settings.max_tool_calls, settings.timeout_seconds)
+    limits = Limits(
+        settings.max_model_calls,
+        settings.max_tool_calls,
+        settings.timeout_seconds,
+        daily_tokens=settings.daily_token_budget,
+    )
     ttl = timedelta(minutes=settings.proposal_ttl_minutes)
 
     app = FastAPI(
@@ -247,6 +254,14 @@ def create_agent_app(
         except ModelUnavailable as error:
             raise ServiceError(
                 503, "model_unavailable", "The language model is unavailable; try again", True
+            ) from error
+        except TokenBudgetExceeded as error:
+            raise ServiceError(
+                429,
+                "token_budget_exceeded",
+                f"You have used today's model allowance ({error.used} of {error.limit} tokens). "
+                "It resets at 00:00 UTC. You can still approve or reject pending proposals, or "
+                "run `prepd prep` without the agent.",
             ) from error
         return ReplyOut(
             conversation_id=conversation_id,

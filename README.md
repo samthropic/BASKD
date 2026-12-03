@@ -179,15 +179,29 @@ connections needs a session. Errors use the envelope below with codes `unauthori
 `insufficient_scope`, `session_required`, `not_invited` (403),
 `not_found` (404, also for another user's ids), `proposal_changed`, `proposal_not_pending`,
 `conversation_cancelled`, `event_exists`, `provider_not_connected` and
-`provider_reconnect_required` (409), `payload_too_large` (413), `rate_limited` (429 with
-`Retry-After`), `oauth_state_mismatch` and `signin_failed` (400), `model_unavailable`,
-`agent_disabled`, `writes_disabled`, `calendar_check_failed` and `signin_not_configured` (503).
+`provider_reconnect_required` (409), `payload_too_large` (413), `proposal_invalid` (422: the
+stored proposal no longer passes the checks below; it becomes `invalid` and never runs),
+`rate_limited` (429 with `Retry-After`), `token_budget_exceeded` (429: today's model allowance
+for the account is used; approvals and `prepd prep` still work), `oauth_state_mismatch` and
+`signin_failed` (400), `model_unavailable`, `agent_disabled`, `writes_disabled`,
+`calendar_check_failed` and `signin_not_configured` (503).
+
+**What the agent will and will not do** (Level 4.2; design: [DESIGN.md P10](DESIGN.md#p10-containing-the-agent)).
+Prepd reads your calendar, proposes meeting prep, and asks when a request is unclear; it
+declines other jobs and says what it can do instead. Code, not the model, enforces the rest,
+whichever credential you sign in with (session, personal access token or operator key):
+nothing is written without your approval of the exact proposal; the agenda never gets
+images, HTML or links you did not type yourself (they are removed, and the proposal says so);
+other events from your calendar are not copied into the agenda or prep issue, which your team
+can see; terminal control characters are stripped from replies; event descriptions are never
+sent to the model.
 
 Agent settings (`BASKD_AGENT_*`): `KEYS`, `ANTHROPIC_API_KEY`, `MODEL` (default
 `claude-opus-5-5`, with server-side fallbacks on), `EFFORT`, `API_URL`, `API_AUDIENCE` (on Cloud
 Run: call the private API with an identity token), `DB_PATH`, `DATABASE_URL` (a
 `postgresql://` URL; wins over `DB_PATH`), `MAX_MODEL_CALLS` (6),
-`MAX_TOOL_CALLS` (8), `TIMEOUT_SECONDS` (90), `PROPOSAL_TTL_MINUTES` (30), `DISABLE_AGENT`
+`MAX_TOOL_CALLS` (8), `TIMEOUT_SECONDS` (90), `PROPOSAL_TTL_MINUTES` (30),
+`DAILY_TOKEN_BUDGET` (300 000 model tokens per account per UTC day), `DISABLE_AGENT`
 (stop new model turns), `DISABLE_WRITES` (refuse approvals; nothing is written). Level 4.1:
 `ASSERTION_PRIVATE_KEY` (signs the user assertion sent to the API; secret),
 `ASSERTION_TTL_SECONDS` (60), `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (sign-in),

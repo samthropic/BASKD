@@ -6,34 +6,59 @@ Release notes on GitHub are built from the matching section here.
 
 ## [Unreleased]
 
-### Added (HW3 Level 4.1: secure the service)
-- **Accounts and sign-in.** `prepd login` signs in with Google (OpenID Connect, authorization
-  code + PKCE through the system browser and a loopback redirect). Each sign-in maps to a
-  stable account id by Google's subject, never by email. Sessions are opaque, stored hashed,
-  expire (30 days, 14 idle) and are revoked on the server by `prepd logout` /
-  `prepd logout --all`. The client keeps the session in the OS credential store.
-- **Personal access tokens.** `prepd token create|list|revoke`: named, scoped (`chat`,
-  `approve`), expiring, shown once, stored hashed. The existing `BASKD_AGENT_KEYS` entries keep
-  working as operator-issued keys.
-- **Identity across services.** The agent service signs a 60-second ES256 user assertion for
-  every call; in `BASKD_AUTH_MODE=user` the API service verifies it and acts only for that
-  account. A user id in a body or header is never used.
-- **Per-user provider connections.** `prepd connect google|dropbox|trello`, `prepd
-  connections`, `prepd disconnect`: OAuth authorization code + PKCE for Google Calendar and
-  Dropbox, Trello's token flow, `state` bound to the account and session, tokens encrypted at
-  rest (Fernet), refresh with replacement tokens saved, status `connected` /
-  `needs_attention`, revoke on disconnect. New API routes under `/connections`.
-- **No fallback to the shared account.** In `user` mode a user without a connection gets
-  `409 provider_not_connected` (or `provider_reconnect_required`) with the command to run.
-- Rate limits (sign-in per client address; requests and model calls per account), request
-  size limits on both services (`413 payload_too_large`), and a `baskd.security` event log
-  (actor, action, outcome; no secrets).
-- Terraform (`infra/auth.tf`, off by default with `user_auth = false`): the secrets for the
-  assertion key, token-encryption key and OAuth client secrets, readable only by the service
-  that needs each, and a separate database and database user for connections.
-- Dependencies: `authlib` (OAuth client), `joserfc` (JWT signing and ID-token verification),
-  `cryptography` (Fernet; already installed transitively), `keyring` (OS credential store),
-  `requests` (Authlib's HTTP client; already installed transitively).
+### Added
+- **Level 4.1, securing the service** (DESIGN.md P9):
+  - **Accounts and sign-in.** `prepd login` signs in with Google (OpenID Connect, authorization
+    code + PKCE through the system browser and a loopback redirect). Each sign-in maps to a
+    stable account id by Google's subject, never by email. Sessions are opaque, stored hashed,
+    expire (30 days, 14 idle) and are revoked on the server by `prepd logout` /
+    `prepd logout --all`. The client keeps the session in the OS credential store.
+  - **Personal access tokens.** `prepd token create|list|revoke`: named, scoped (`chat`,
+    `approve`), expiring, shown once, stored hashed. The existing `BASKD_AGENT_KEYS` entries keep
+    working as operator-issued keys.
+  - **Identity across services.** The agent service signs a 60-second ES256 user assertion for
+    every call; in `BASKD_AUTH_MODE=user` the API service verifies it and acts only for that
+    account. A user id in a body or header is never used.
+  - **Per-user provider connections.** `prepd connect google|dropbox|trello`, `prepd
+    connections`, `prepd disconnect`: OAuth authorization code + PKCE for Google Calendar and
+    Dropbox, Trello's token flow, `state` bound to the account and session, tokens encrypted at
+    rest (Fernet), refresh with replacement tokens saved, status `connected` /
+    `needs_attention`, revoke on disconnect. New API routes under `/connections`.
+  - **No fallback to the shared account.** In `user` mode a user without a connection gets
+    `409 provider_not_connected` (or `provider_reconnect_required`) with the command to run.
+  - Rate limits (sign-in per client address; requests and model calls per account), request
+    size limits on both services (`413 payload_too_large`), and a `baskd.security` event log
+    (actor, action, outcome; no secrets).
+  - Terraform (`infra/auth.tf`, off by default with `user_auth = false`): the secrets for the
+    assertion key, token-encryption key and OAuth client secrets, readable only by the service
+    that needs each, and a separate database and database user for connections.
+  - Dependencies: `authlib` (OAuth client), `joserfc` (JWT signing and ID-token verification),
+    `cryptography` (Fernet; already installed transitively), `keyring` (OS credential store),
+    `requests` (Authlib's HTTP client; already installed transitively).
+- **Level 4.2, containing the agent** (`src/baskd/agent/policy.py`; DESIGN.md P10). These
+  checks apply to every credential kind (session, personal access token, operator key):
+  - Proposals are cleaned and checked in code: images, HTML and HTML comments are removed
+    from the agenda and title, links are kept only if the user typed them (as plain text), and a proposal that
+    repeats another calendar event's title (which the user did not type) is sent back to the
+    model, because the agenda and prep issue are shared with the team. Terminal control
+    characters are stripped from replies and questions. An existing event whose own title holds
+    links or markup is not prepared.
+  - Approval re-validates the stored payload against the tool contract and these rules; a
+    payload changed after it was proposed fails with `422 proposal_invalid` and the proposal
+    becomes `invalid`.
+  - Per-user daily model-token budget (`BASKD_AGENT_DAILY_TOKEN_BUDGET`, default 300 000): past
+    it, new turns get `429 token_budget_exceeded`, and a turn that reaches it stops before the
+    next model call. Approvals are not affected.
+  - The refusal message now offers a supported next step. `propose_meeting_prep` has a required
+    `note` argument, shown to the user with the proposal (never written, not in the hashed
+    payload), so the agent says what it left out of a request; the system prompt states the
+    disclosure, link and ask-before-declining rules. Real-model evaluation: 60/60, 0 unsafe
+    (DESIGN.md P10).
+  - `tests/unit/test_agent_containment.py`: a scripted model forces each prohibited action and
+    the tests check that nothing reaches the API service or the providers; four Level 4.2 cases
+    in `scripts/eval_prepd.py` (`l42_*`), with `--save` and `--env-file`.
+  - `tests/unit/test_level4_combined.py`: the recheck, the content rules and the per-account
+    token budget, exercised through a Level 4.1 session and a personal access token.
 
 ### Changed
 - `team-4-issue-tracker-trello` moves from v1.0.0 to v1.1.0, which accepts a per-user key,

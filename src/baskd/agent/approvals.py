@@ -6,10 +6,15 @@ Checks, in order, on every approval (including a repeated one):
 2. It is still ``pending`` and not older than the time-to-live.
 3. The caller quotes the hash of the payload they were shown. A different hash means the
    proposal is not the one they saw.
-4. A compare-and-set moves it to ``executing``. Only one approval can win that.
+4. The stored payload still passes the tool contract (:class:`~.tools.MeetingPrepArgs`) and
+   the content rules (:func:`~.policy.check_payload`). A payload that passed when it was
+   proposed and fails now was changed after the user saw it (or the rules changed); it is
+   marked ``invalid`` and never runs.
+5. A compare-and-set moves it to ``executing``. Only one approval can win that.
 
 Then the stored payload goes to the API service's ``POST /workflows/meeting-prep``, the only
-write path. The model is not involved here at all.
+write path. The model is not involved here at all. A failed call is recorded and reported; it
+is never retried with other credentials or through another path.
 """
 
 from __future__ import annotations
@@ -18,8 +23,10 @@ import hmac
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from baskd.agent import policy
 from baskd.agent.api_client import CONNECTION_CODES, ApiError, BaskdApi
 from baskd.agent.store import Proposal, Store
+from baskd.agent.tools import ToolArgumentError, parse_arguments
 
 
 class ApprovalError(Exception):
@@ -57,6 +64,7 @@ def approve(
         raise ApprovalError(
             409, "proposal_changed", "The approval does not match this proposal's current version"
         )
+    _recheck(store, user_id, proposal)
     if not proposal.payload.get("event_id"):
         _refuse_duplicate(store, api, proposal)
     if not store.transition(user_id, proposal_id, "pending", "executing"):
@@ -80,6 +88,24 @@ def approve(
     done = store.proposal(user_id, proposal_id)
     assert done is not None
     return done
+
+
+def _recheck(store: Store, user_id: str, proposal: Proposal) -> None:
+    """Validate the stored payload again, as if the model had just proposed it."""
+    problems: list[str] = []
+    try:
+        parse_arguments("propose_meeting_prep", {"event_id": ""} | proposal.payload)
+    except ToolArgumentError as error:
+        problems.append(str(error))
+    problems += policy.check_payload(proposal.payload, store.history(proposal.conversation_id))
+    if problems:
+        store.transition(user_id, proposal.id, "pending", "invalid")
+        raise ApprovalError(
+            422,
+            "proposal_invalid",
+            "This proposal no longer passes Prepd's checks; nothing was changed. Ask again for "
+            f"a new proposal. ({'; '.join(problems)})",
+        )
 
 
 def _refuse_duplicate(store: Store, api: BaskdApi, proposal: Proposal) -> None:

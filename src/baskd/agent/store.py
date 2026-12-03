@@ -254,6 +254,19 @@ class Store:
         )
         return [json.loads(r[0]) for r in rows]
 
+    def tokens_since(self, user_id: str, since: datetime) -> int:
+        """Model tokens (input + output) this user's turns used since ``since`` (UTC)."""
+        rows = self._all(
+            "SELECT record FROM runs WHERE user_id = ? AND created_at >= ?",
+            user_id,
+            since.astimezone(UTC).isoformat(),
+        )
+        total = 0
+        for (record,) in rows:
+            body = json.loads(record)
+            total += int(body.get("input_tokens", 0)) + int(body.get("output_tokens", 0))
+        return total
+
     # Helpers -----------------------------------------------------------------------------
 
     def _run(self, sql: str, *params: Any) -> None:
