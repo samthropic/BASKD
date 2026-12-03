@@ -103,6 +103,12 @@ Release notes on GitHub are built from the matching section here.
   `infra/README.md` "Agent database"). CI's unit-test job starts a PostgreSQL service so the
   store's contract runs against both databases.
 
+### Fixed
+- `infra/README.md` "Agent database": the first setup now creates the `prepd` user with gcloud
+  and imports it (Terraform's create failed: Cloud SQL needs a password for PostgreSQL users),
+  and says the agent image must be rebuilt from `main` at or after #95. Both problems came up in
+  the Dec 2 prod rollout.
+
 ### Changed
 - `team-4-issue-tracker-trello` moves from v1.0.0 to v1.1.0, which accepts a per-user key,
   token and list instead of reading the environment. Shared mode behaves as before.
