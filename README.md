@@ -38,6 +38,7 @@ Earlier releases: `v0.1.0-alpha.1` (Milestone 1, Oct 7) and `v0.1.0-rc.1` (revie
 | [`docs/HUMAN_STEPS.md`](docs/HUMAN_STEPS.md) | Things only a human can do: Google Cloud project, service account key, sharing the test calendar, GitHub secrets, access/permissions |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Running it somewhere other than a laptop (Docker, Cloud Run), configuration and rollback |
 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | Operate the deployed service: five questions, failure runbook, cost, blast radius, signals → actions |
+| [`docs/READINESS.md`](docs/READINESS.md) | Prepd launch readiness (HW3 Level 5): launch scope and SLOs, load-test results, capacity, kill switches, rollback, agent runbook, rehearsals and the launch decision |
 | [`docs/SLO.md`](docs/SLO.md) | What we promise for `GET /events/{id}` (availability and latency SLOs), the burn-rate alert and the error budget policy |
 | [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md) | Prioritised backlog after Milestone 1 (Levels 3+, extensions, process) |
 | [`docs/TEAM_AGREEMENT.md`](docs/TEAM_AGREEMENT.md) | How we work together (fill in and accept as a team) |
@@ -76,7 +77,8 @@ uv run uvicorn baskd.app:create_app --factory --reload
 
 Prepd turns "set up sprint planning next Tuesday at 10" into a calendar event, an agenda in
 cloud storage and a prep issue, **after you approve the exact changes**. Brief:
-[`docs/product/BRIEF.md`](docs/product/BRIEF.md); design: [DESIGN.md](DESIGN.md#hw3-milestone-2-prepd).
+[`docs/product/BRIEF.md`](docs/product/BRIEF.md); design: [DESIGN.md](DESIGN.md#hw3-milestone-2-prepd);
+launch readiness, load tests and the operator runbook: [`docs/READINESS.md`](docs/READINESS.md).
 
 **Try the deployed product** (no server to run): ask the team for a Prepd access key, then
 

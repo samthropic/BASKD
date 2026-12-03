@@ -1561,6 +1561,27 @@ smoke runs and the failed prompt-only attempt).
 - **The API service trusts the agent service for the user in `shared` mode** (P7 question 1);
   in `user` mode it verifies the signed user assertion (P9).
 
+## P11. Level 5: launch readiness
+
+The launch-readiness record is [`docs/READINESS.md`](docs/READINESS.md): launch scope,
+per-operation SLOs, load-test and rehearsal results, capacity, kill switches, rollback and the
+agent runbook. This section records only how it meets Levels 4.1 and 4.2 in the combined
+branch:
+
+- **The load test authenticates with operator keys** (`BASKD_AGENT_KEYS`), which Level 4.1
+  still accepts, one key per virtual user. Each key is its own account, so 4.1's per-account
+  rate limits (120 requests and 20 model-calling messages per minute) and 4.2's daily token
+  budget apply per virtual user. The promised journey (one task per 100 s, a read every 2 s)
+  stays far below them; a local 3-user, 60-second smoke run on the combined code had 6 of 6
+  tasks correct and 0 rate-limited.
+- **The measured numbers in `docs/readiness/` predate 4.1 and 4.2.** They were taken without
+  sign-in, rate limits, the content checks or the approval recheck. Those add a few database
+  reads per request; the record's latency results have not been re-measured with them.
+- **The "per-user limit on agent turns" follow-up** in READINESS.md §6 is covered in code by
+  4.1's per-account message rate limit (`429 rate_limited` with `Retry-After`) and 4.2's daily
+  token budget (`429 token_budget_exceeded`). Both are per instance or per database as
+  described in P9.7 and P10; neither has been exercised by a deployed load run.
+
 ## Revision history
 
 - 2026-11-04: first version, for the Milestone 2 review (Arda). Issue #39.
@@ -1584,3 +1605,5 @@ smoke runs and the failed prompt-only attempt).
   per-user connections), request trace, decisions and what is not done. P4 and P7 updated.
 - 2026-12-02: P10 added (Level 4.2: acceptable-behaviour policy, agent threat model T1–T11,
   content checks, token budget, adversarial real-model evaluation and the `note` fix).
+- 2026-12-02: P11 added: how the Level 5 readiness record (docs/READINESS.md) meets Levels
+  4.1 and 4.2 in the combined branch.

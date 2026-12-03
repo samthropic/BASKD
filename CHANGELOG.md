@@ -59,6 +59,23 @@ Release notes on GitHub are built from the matching section here.
     in `scripts/eval_prepd.py` (`l42_*`), with `--save` and `--env-file`.
   - `tests/unit/test_level4_combined.py`: the recheck, the content rules and the per-account
     token budget, exercised through a Level 4.1 session and a personal access token.
+- **Level 5, launch readiness** (DESIGN.md P11):
+  - Launch-readiness record, [`docs/READINESS.md`](docs/READINESS.md): launch scope,
+    per-operation SLOs, capacity across the request path, kill switches, rollback, the agent
+    incident runbook, rehearsal results and the launch decision. Measured outputs in
+    `docs/readiness/`.
+  - `scripts/load_prepd.py` (load test for the agent service: N users, create → message →
+    approve with polling; per-operation percentiles, timeouts, errors and rejections reported
+    separately) and `scripts/rehearse_prepd.py` (local baseline, burst and fault rehearsals).
+  - `baskd.agent.loadtest`, a **test-only** agent app with a scripted model and an injectable
+    model fault, for local load tests. It refuses to start unless
+    `BASKD_AGENT_TEST_SCRIPTED_MODEL=1` and whenever a real deployment setting is present.
+  - Terraform `infra/agent_observability.tf`: a Prepd agent dashboard, an alert when more than
+    5% of the agent's answers are 5xx, and one when its database connections pass 10 of 25.
+- `psycopg[binary]` dependency; Terraform for the agent's Cloud SQL instance, database, user
+  and database-URL secret (`agent_database`, `agent_database_tier`; setup in
+  `infra/README.md` "Agent database"). CI's unit-test job starts a PostgreSQL service so the
+  store's contract runs against both databases.
 
 ### Changed
 - `team-4-issue-tracker-trello` moves from v1.0.0 to v1.1.0, which accepts a per-user key,
@@ -76,12 +93,6 @@ Release notes on GitHub are built from the matching section here.
   and tests. Store writes that span several statements now roll back together on failure.
 - The agent service gets a longer startup probe, startup CPU boost and 1 GiB of memory: the
   default 30-second probe window failed two rollouts on Dec 2.
-
-### Added
-- `psycopg[binary]` dependency; Terraform for the agent's Cloud SQL instance, database, user
-  and database-URL secret (`agent_database`, `agent_database_tier`; setup in
-  `infra/README.md` "Agent database"). CI's unit-test job starts a PostgreSQL service so the
-  store's contract runs against both databases.
 
 ## [0.4.0] - 2026-12-02
 
