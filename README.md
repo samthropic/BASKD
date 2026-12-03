@@ -263,7 +263,7 @@ calendar, chosen by configuration; clients never name a calendar.
 
 | Method & path | Purpose | Success | Errors |
 | --- | --- | --- | --- |
-| `GET /health` | Liveness; reports which provider is active, and which storage and issue tracker the HW3 workflow uses. Does not call any provider. | `200 {"status":"ok","provider":"google","version":"…","workflow_storage":"team3","workflow_issues":"team4"}` | |
+| `GET /health` | Liveness; reports which provider is active, which storage and issue tracker the HW3 workflow uses, and the auth mode (`shared` or `user`). Does not call any provider. | `200 {"status":"ok","provider":"google","version":"…","workflow_storage":"team3","workflow_issues":"team4","auth_mode":"user"}` | |
 | `GET /ready` | Readiness: can requests succeed right now? Makes one cheap provider call (one event, one field). | `200 {"status":"ready","provider":"google","version":"…"}` | `503 {"status":"not_ready",…,"reason":"<error code>"}` |
 | `POST /events` | Create an event | `201` + `Location` header + event | `422` invalid body, `400`, `403`, `502`, `503` |
 | `GET /events/{id}` | Fetch one event | `200` event | `404`, `422` invalid id, `403`, `502`, `503` |

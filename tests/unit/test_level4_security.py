@@ -272,7 +272,9 @@ class TestApiTrustsOnlyTheAssertion:
         ok = stack.api.get("/events", params=WINDOW, headers={"X-Prepd-User-Assertion": good})
         assert ok.status_code == 200
         # The health check still needs no user.
-        assert stack.api.get("/health").json()["provider"] == "per-user:memory"
+        health = stack.api.get("/health").json()
+        assert health["provider"] == "per-user:memory"
+        assert health["auth_mode"] == "user"  # what the deploy smoke check keys on
         assert stack.api.get("/ready").status_code == 200
 
     def test_an_access_token_assertion_cannot_manage_connections_on_the_api(self) -> None:

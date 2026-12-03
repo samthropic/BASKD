@@ -33,6 +33,7 @@ def test_health_reports_provider_and_version(client: TestClient) -> None:
         "version": __version__,
         "workflow_storage": "memory",
         "workflow_issues": "memory",
+        "auth_mode": "shared",
     }
 
 

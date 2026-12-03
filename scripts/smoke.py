@@ -4,9 +4,17 @@
     BASKD_SMOKE_TOKEN=$(gcloud auth print-identity-token) python scripts/smoke.py "$URL"
 
 Runs health, create, get, replace, delete, and a get that must now be 404. If a step fails
-after the event was created, the event is still deleted. The token (a Google identity token
-for the service's audience) is sent as a bearer token and never printed. Exit code 0 only if
-every step behaved as documented; the deploy workflow promotes a release only then.
+after the event was created, the event is still deleted.
+
+A service in ``user`` auth mode (Level 4, reported by ``/health``) has no shared calendar: every
+data route needs a user assertion signed by the agent service, which this check does not hold.
+There it checks instead that the service is up and refuses data requests without a valid
+assertion (``401 unauthorized``), so a release that silently dropped the check fails. The
+calendar path is then covered by the agent's own journey (docs/READINESS.md §2.4).
+
+The token (a Google identity token for the service's audience) is sent as a bearer token and
+never printed. Exit code 0 only if every step behaved as documented; the deploy workflow
+promotes a release only then.
 
 Standard library only, so the workflow runs it without installing the project.
 """
@@ -28,11 +36,17 @@ class SmokeFailure(Exception):
 
 
 def call(
-    method: str, url: str, token: str, body: dict[str, Any] | None = None
+    method: str,
+    url: str,
+    token: str,
+    body: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> tuple[int, Any, dict[str, str]]:
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(url, data=data, method=method)
     request.add_header("Authorization", f"Bearer {token}")
+    for name, value in (headers or {}).items():
+        request.add_header(name, value)
     if data is not None:
         request.add_header("Content-Type", "application/json")
     try:
@@ -60,9 +74,16 @@ def iso(value: datetime) -> str:
     return value.isoformat().replace("+00:00", "Z")
 
 
+#: Sent in user mode to prove the service rejects an assertion it did not sign.
+FORGED_ASSERTION = "forged.smoke.assertion"
+
+
 def run(base: str, token: str, label: str) -> None:
     status, body, _ = call("GET", f"{base}/health", token)
     check("health", status, 200, body)
+    if isinstance(body, dict) and body.get("auth_mode") == "user":
+        run_user_mode(base, token)
+        return
 
     start = (datetime.now(UTC) + timedelta(days=30)).replace(microsecond=0)
     title = f"BASK'D smoke {label}"
@@ -103,6 +124,26 @@ def run(base: str, token: str, label: str) -> None:
 
     status, body, _ = call("GET", f"{base}/events/{event_id}", token)
     check("get after delete", status, 404, body)
+
+
+def run_user_mode(base: str, token: str) -> None:
+    """Per-user mode: no shared calendar to write to, so check that it refuses to act for nobody."""
+    start = (datetime.now(UTC) + timedelta(days=30)).replace(microsecond=0)
+    event = {
+        "title": "BASK'D smoke",
+        "start": iso(start),
+        "end": iso(start + timedelta(minutes=30)),
+    }
+    for name, headers in (
+        ("create without a user assertion", {}),
+        ("create with a forged user assertion", {"X-Prepd-User-Assertion": FORGED_ASSERTION}),
+    ):
+        status, body, _ = call("POST", f"{base}/events", token, event, headers)
+        check(name, status, 401, body)
+        code = (body or {}).get("error", {}).get("code") if isinstance(body, dict) else None
+        if code != "unauthorized":
+            raise SmokeFailure(f"{name}: error code {code!r}, expected 'unauthorized'")
+    print("user mode: event round trip needs a signed-in user; not run here")
 
 
 def main() -> int:

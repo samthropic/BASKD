@@ -109,6 +109,10 @@ Release notes on GitHub are built from the matching section here.
   store's contract runs against both databases.
 
 ### Fixed
+- The deploy smoke check works again against an API in sign-in mode. `/health` now reports
+  `auth_mode`. In `user` mode, `scripts/smoke.py` checks that requests without a valid user
+  assertion are refused (`401 unauthorized`); before, it tried to create an event with only a
+  service token, so a release tag would have failed and rolled itself back.
 - Docs after switching sign-in on in prod (Dec 3): `docs/HUMAN_STEPS.md` §9 records what was
   done and adds the steps we missed (Dropbox "Enable additional users", importing the
   connections database and user, moving the API image first); the README warns about the
