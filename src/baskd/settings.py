@@ -16,6 +16,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ProviderName = Literal["memory", "google"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 LogFormat = Literal["text", "json"]
+#: Whose provider accounts the API acts on. ``shared``: the one developer account per
+#: vertical configured below (tests, CI, the HW1-HW3 clients). ``user``: every request needs
+#: a user assertion from the agent service and uses that user's own connections only.
+AuthMode = Literal["shared", "user"]
 #: HW3: whose Document Storage the workflow uses (``memory`` and ``failing`` are ours).
 StorageImplementation = Literal["team3", "team1", "memory", "failing"]
 #: HW3: whose issue tracker the workflow uses (``memory`` and ``failing`` are ours).
@@ -50,6 +54,32 @@ class Settings(BaseSettings):
     #: Issue tracker behind the HW3 workflow: ``team4`` (Trello), ``memory`` or ``failing``.
     workflow_issues: IssueImplementation = "memory"
 
+    #: Level 4. ``user`` turns the shared developer accounts off; see ``AuthMode``.
+    auth_mode: AuthMode = "shared"
+    #: PEM public key (EC P-256) of the agent service's assertion signer. Not a secret.
+    assertion_public_key: str | None = None
+    #: Where connections are stored in ``user`` mode: a ``postgresql://`` URL (deployed; it
+    #: holds a password, keep it in a secret) or, failing that, the SQLite file ``db_path``.
+    database_url: SecretStr | None = None
+    db_path: str = "baskd-connections.sqlite3"
+    #: Fernet key(s) that encrypt provider tokens at rest, comma separated, newest first.
+    #: Kept in a secret, never in the database.
+    token_encryption_keys: SecretStr | None = None
+    #: OAuth client for connecting a user's Google Calendar (type "Web application").
+    google_oauth_client_id: str | None = None
+    google_oauth_client_secret: SecretStr | None = None
+    #: Dropbox app (scoped access, ideally "App folder") for connecting a user's Dropbox.
+    dropbox_app_key: str | None = None
+    dropbox_app_secret: SecretStr | None = None
+    #: Trello Power-Up API key. Public by design: it identifies the app, the user's token
+    #: grants the access.
+    trello_api_key: str | None = None
+    #: Where the provider sends the browser back: the ``prepd`` client's loopback listener.
+    #: Must be registered exactly with Google and Dropbox. Never taken from a request.
+    oauth_redirect_uri: str = "http://127.0.0.1:8765/callback"
+    #: Largest request body accepted, in bytes (413 above it).
+    max_body_bytes: int = Field(default=65536, ge=1024, le=1048576)
+
     log_level: LogLevel = "INFO"
     #: ``json`` writes Cloud Logging's structured format (set on Cloud Run by Terraform).
     log_format: LogFormat = "text"
@@ -63,6 +93,14 @@ class Settings(BaseSettings):
         "google_credentials_json",
         "google_calendar_id",
         "gcp_project",
+        "assertion_public_key",
+        "database_url",
+        "token_encryption_keys",
+        "google_oauth_client_id",
+        "google_oauth_client_secret",
+        "dropbox_app_key",
+        "dropbox_app_secret",
+        "trello_api_key",
         mode="before",
     )
     @classmethod
@@ -74,7 +112,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _google_needs_credentials_and_calendar(self) -> Settings:
-        if self.provider != "google":
+        if self.provider != "google" or self.auth_mode == "user":
+            # In user mode there is no service account: each user connects their own calendar.
             return self
         problems: list[str] = []
         if not self.google_calendar_id:
@@ -92,6 +131,9 @@ class Settings(BaseSettings):
         """Fail at startup, not on a user's request, when another team's package lacks its
         credentials. Only presence is checked; a wrong value fails on the first call."""
         problems: list[str] = []
+        if self.auth_mode == "user":
+            # No shared Dropbox or Trello account is read in user mode.
+            return self
         if self.workflow_storage in ("team3", "team1"):
             problems += _missing(
                 DROPBOX_VARIABLES, f"BASKD_WORKFLOW_STORAGE={self.workflow_storage}"
@@ -101,6 +143,42 @@ class Settings(BaseSettings):
         if problems:
             raise ValueError("; ".join(problems))
         return self
+
+    @model_validator(mode="after")
+    def _user_mode_needs_keys(self) -> Settings:
+        """``user`` mode cannot verify callers or store tokens without these; fail at startup."""
+        if self.auth_mode != "user":
+            return self
+        problems = _user_mode_problems(self)
+        if problems:
+            raise ValueError("BASKD_AUTH_MODE=user needs " + "; ".join(problems))
+        return self
+
+    def connections_location(self) -> str:
+        """The database the connection store opens."""
+        if self.database_url is not None:
+            return self.database_url.get_secret_value()
+        return self.db_path
+
+
+def _user_mode_problems(settings: Settings) -> list[str]:
+    problems = []
+    if not settings.assertion_public_key:
+        problems.append("BASKD_ASSERTION_PUBLIC_KEY (the agent service's public key)")
+    if settings.token_encryption_keys is None:
+        problems.append("BASKD_TOKEN_ENCRYPTION_KEYS (a Fernet key for provider tokens)")
+    pairs = (
+        (
+            "BASKD_GOOGLE_OAUTH_CLIENT",
+            settings.google_oauth_client_id,
+            settings.google_oauth_client_secret,
+        ),
+        ("BASKD_DROPBOX_APP", settings.dropbox_app_key, settings.dropbox_app_secret),
+    )
+    for name, public, secret in pairs:
+        if (public is None) != (secret is None):
+            problems.append(f"both halves of {name}_* (id/key and secret)")
+    return problems
 
 
 def _missing(names: tuple[str, ...], choice: str) -> list[str]:

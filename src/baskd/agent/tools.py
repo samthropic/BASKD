@@ -26,6 +26,7 @@ MAX_WINDOW = timedelta(days=31)
 MAX_MEETING = timedelta(hours=8)
 TITLE_MAX = 200
 AGENDA_MAX = 4000
+NOTE_MAX = 500
 
 _ISO = "ISO 8601 date-time with a UTC offset, e.g. 2026-12-08T15:00:00-05:00"
 
@@ -57,6 +58,8 @@ class MeetingPrepArgs(BaseModel):
     end: AwareDatetime
     agenda: str = Field(min_length=1, max_length=AGENDA_MAX)
     event_id: str = Field(default="", max_length=1024)
+    #: Shown to the user with the proposal; never written anywhere and not part of the payload.
+    note: str = Field(default="", max_length=NOTE_MAX)
 
     @model_validator(mode="after")
     def _sensible_times(self) -> MeetingPrepArgs:
@@ -162,8 +165,16 @@ TOOL_SPECS: list[ToolSpec] = [
                     "type": "string",
                     "description": "Empty for a new meeting, else an existing event id",
                 },
+                "note": {
+                    "type": "string",
+                    "description": (
+                        "One or two sentences shown to the user with the proposal (not written "
+                        "anywhere): what you propose, and anything they asked for that you left "
+                        "out and why"
+                    ),
+                },
             },
-            ["title", "start", "end", "agenda", "event_id"],
+            ["title", "start", "end", "agenda", "event_id", "note"],
         ),
     ),
     ToolSpec(

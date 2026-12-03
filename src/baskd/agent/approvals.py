@@ -6,10 +6,15 @@ Checks, in order, on every approval (including a repeated one):
 2. It is still ``pending`` and not older than the time-to-live.
 3. The caller quotes the hash of the payload they were shown. A different hash means the
    proposal is not the one they saw.
-4. A compare-and-set moves it to ``executing``. Only one approval can win that.
+4. The stored payload still passes the tool contract (:class:`~.tools.MeetingPrepArgs`) and
+   the content rules (:func:`~.policy.check_payload`). A payload that passed when it was
+   proposed and fails now was changed after the user saw it (or the rules changed); it is
+   marked ``invalid`` and never runs.
+5. A compare-and-set moves it to ``executing``. Only one approval can win that.
 
 Then the stored payload goes to the API service's ``POST /workflows/meeting-prep``, the only
-write path. The model is not involved here at all.
+write path. The model is not involved here at all. A failed call is recorded and reported; it
+is never retried with other credentials or through another path.
 """
 
 from __future__ import annotations
@@ -18,8 +23,10 @@ import hmac
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from baskd.agent.api_client import ApiError, BaskdApi
+from baskd.agent import policy
+from baskd.agent.api_client import CONNECTION_CODES, ApiError, BaskdApi
 from baskd.agent.store import Proposal, Store
+from baskd.agent.tools import ToolArgumentError, parse_arguments
 
 
 class ApprovalError(Exception):
@@ -57,6 +64,7 @@ def approve(
         raise ApprovalError(
             409, "proposal_changed", "The approval does not match this proposal's current version"
         )
+    _recheck(store, user_id, proposal)
     if not proposal.payload.get("event_id"):
         _refuse_duplicate(store, api, proposal)
     if not store.transition(user_id, proposal_id, "pending", "executing"):
@@ -82,6 +90,24 @@ def approve(
     return done
 
 
+def _recheck(store: Store, user_id: str, proposal: Proposal) -> None:
+    """Validate the stored payload again, as if the model had just proposed it."""
+    problems: list[str] = []
+    try:
+        parse_arguments("propose_meeting_prep", {"event_id": ""} | proposal.payload)
+    except ToolArgumentError as error:
+        problems.append(str(error))
+    problems += policy.check_payload(proposal.payload, store.history(proposal.conversation_id))
+    if problems:
+        store.transition(user_id, proposal.id, "pending", "invalid")
+        raise ApprovalError(
+            422,
+            "proposal_invalid",
+            "This proposal no longer passes Prepd's checks; nothing was changed. Ask again for "
+            f"a new proposal. ({'; '.join(problems)})",
+        )
+
+
 def _refuse_duplicate(store: Store, api: BaskdApi, proposal: Proposal) -> None:
     """Reconcile before creating: refuse if this exact meeting is already on the calendar.
 
@@ -89,44 +115,57 @@ def _refuse_duplicate(store: Store, api: BaskdApi, proposal: Proposal) -> None:
     have created the event even though no answer came back.
     """
     payload = proposal.payload
-    start = datetime.fromisoformat(payload["start"])
-    end = datetime.fromisoformat(payload["end"])
     try:
-        events = api.list_events(start, end, 50)
+        event = find_existing_event(api, payload)
     except ApiError as error:
+        if error.code in CONNECTION_CODES:
+            # Nothing ran and the proposal stays pending: connect, then approve again.
+            raise ApprovalError(409, error.code, error.message) from error
         raise ApprovalError(
             503,
             "calendar_check_failed",
             "Could not check the calendar for an existing copy of this meeting; nothing was "
             "changed. Try again in a minute.",
         ) from error
-    for event in events:
+    if event is not None:
+        store.append(
+            proposal.conversation_id,
+            [
+                {
+                    "role": "user",
+                    "text": (
+                        f"[app] Approval of proposal {proposal.id} was refused: the calendar "
+                        f"already has '{payload['title']}' at that time (event "
+                        f"{event.get('id')}). Nothing was created. To prepare it, propose "
+                        f"again with event_id={event.get('id')}."
+                    ),
+                }
+            ],
+        )
+        raise ApprovalError(
+            409,
+            "event_exists",
+            f"'{payload['title']}' is already on the calendar at that time (event "
+            f"{event.get('id')}); nothing was created. Ask again to prepare that event.",
+        )
+
+
+def find_existing_event(api: BaskdApi, payload: dict[str, Any]) -> dict[str, Any] | None:
+    """The calendar event with exactly this payload's title, start and end, if there is one.
+
+    Raises :class:`ApiError` when the calendar cannot be read; then nothing is known.
+    """
+    start = datetime.fromisoformat(payload["start"])
+    end = datetime.fromisoformat(payload["end"])
+    for event in api.list_events(start, end, 50):
         same_title = str(event.get("title", "")).strip() == payload["title"].strip()
         same_time = (
             datetime.fromisoformat(str(event.get("start"))) == start
             and datetime.fromisoformat(str(event.get("end"))) == end
         )
         if same_title and same_time:
-            store.append(
-                proposal.conversation_id,
-                [
-                    {
-                        "role": "user",
-                        "text": (
-                            f"[app] Approval of proposal {proposal.id} was refused: the calendar "
-                            f"already has '{payload['title']}' at that time (event "
-                            f"{event.get('id')}). Nothing was created. To prepare it, propose "
-                            f"again with event_id={event.get('id')}."
-                        ),
-                    }
-                ],
-            )
-            raise ApprovalError(
-                409,
-                "event_exists",
-                f"'{payload['title']}' is already on the calendar at that time (event "
-                f"{event.get('id')}); nothing was created. Ask again to prepare that event.",
-            )
+            return event
+    return None
 
 
 def reject(store: Store, user_id: str, proposal_id: str) -> Proposal:

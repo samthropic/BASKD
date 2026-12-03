@@ -268,6 +268,37 @@ Rotating the password is the same three commands followed by a new revision
 With `agent_database = false` the service falls back to SQLite on the instance (state lost on
 a new instance).
 
+### Background runs (`agent_background`)
+
+`agent_background = true` (needs `agent_database = true`; the plan fails otherwise) turns on
+`/v1/tasks`: it sets `BASKD_AGENT_BACKGROUND=true`, keeps one agent instance running
+(`min_instance_count = 1`) and keeps its CPU allocated between requests (`cpu_idle = false`),
+because the worker that runs tasks polls the database from inside that instance. The
+instance is then billed around the clock instead of per request; check the Cloud Run price
+for 1 vCPU and 1 GiB before enabling it. Turning it off again stops the worker; queued tasks
+stay queued until it is back on. Design and the alternative (Cloud Tasks): DESIGN.md P12.
+
+## Per-user sign-in and connections (`user_auth`, HW3 Level 4.1)
+
+`auth.tf` creates five empty secrets and a `connections` database with its own user on the
+agent's Cloud SQL instance. With `user_auth = false` (the default) the two services are
+unchanged. With `user_auth = true` the API service runs in `BASKD_AUTH_MODE=user` and stops
+receiving the shared Dropbox and Trello credentials; the agent service gets the assertion
+signing key and the Google sign-in client.
+
+| Secret | Read by | Holds |
+| --- | --- | --- |
+| `baskd-assertion-private-key` | agent service | Signs the user assertion. The API gets only `assertion_public_key` (a variable) |
+| `baskd-google-oauth-client-secret` | agent and API services | Google OAuth client secret (sign-in; Calendar connect) |
+| `baskd-token-encryption-keys` | API service | Fernet key(s) for provider tokens at rest |
+| `baskd-dropbox-app-secret` | API service | Dropbox app secret |
+| `baskd-connections-database-url` | API service | `postgresql://baskd_api:...@/connections?host=/cloudsql/<connection name>` |
+
+Creating the OAuth clients, filling the secrets and switching it on are steps for a person:
+`docs/HUMAN_STEPS.md` section 9. `terraform test` checks offline that each service gets only
+its own secrets. The calendar service-account key is still mounted in user mode but not read
+by the application; removing the mount is a follow-up.
+
 ## Teardown
 
 For each environment you created, re-init with its prefix and destroy:

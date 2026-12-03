@@ -1,0 +1,17 @@
+Prepd load test: 6 users, 160 s, one task per user every 30 s, polling every 3 s, approval wait 10 s, target http://127.0.0.1:18101
+elapsed 173.7 s; 424 requests; incoming 2.44 RPS, completed 2.44 RPS
+unexpected errors+timeouts: 0.00% of 424 eligible requests; rate-limited 0; deliberately rejected 0
+tasks: 36 started (12.44/min), 26 correct (8.98/min, 72.22% of finished); results {'correct': 26, 'incorrect:failed': 10}
+in flight: tasks mean 3.1 max 6; agent turns mean 1.02 max 4
+
+operation                              n    ok  t/o  err  429  rej     p50     p95     p99     max  (ms, all answers)
+approve                               36    36    0    0    0    0      13      20      21      21
+create_conversation                   36    36    0    0    0    0       4       9      36      36
+get_proposal                         316   316    0    0    0    0       2       6       8      58
+send_message                          36    36    0    0    0    0    4856    5814    5821    5821
+ordinary reads (ok only)             352                                 2       7       9      58
+task: time to first reply             36                              4856    5814    5821    5821
+task: completion excl. approval       26                              4723    5838    5840    5840
+
+fault timeline: [{"t_s": 0.7, "event": "API up (memory provider)"}, {"t_s": 2.8, "event": "agent up (scripted model)"}, {"t_s": 0.0, "event": "load starts: provider_failure {'users': 6, 'duration': 160.0, 'task_interval': 30.0, 'poll_interval': 3, 'approval_wait': 10.0, 'ramp': 10, 'bucket': 10}"}, {"t_s": 40.1, "event": "api stopped (SIGTERM)"}, {"t_s": 40.8, "event": "API up (memory provider, {'workflow_storage': 'failing'})"}, {"t_s": 80.2, "event": "api stopped (SIGTERM)"}, {"t_s": 81.1, "event": "API up (memory provider)"}, {"t_s": 173.3, "event": "load finished"}, {"t_s": 173.5, "event": "agent stopped (SIGTERM)"}, {"t_s": 173.7, "event": "api stopped (SIGTERM)"}]
+proposals by status at the end: {'executed': 26, 'failed': 10}

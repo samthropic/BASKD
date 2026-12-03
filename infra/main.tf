@@ -20,7 +20,9 @@ locals {
     TRELLO_TOKEN   = "trello-token"
   }
   workflow_secrets = merge(local.dropbox_secrets, local.trello_secrets)
-  workflow_secret_env = merge(
+  # With user_auth (auth.tf) each user brings their own Dropbox and Trello access, and the
+  # shared test accounts' credentials are not given to the service at all.
+  workflow_secret_env = var.user_auth ? {} : merge(
     contains(["team3", "team1"], var.workflow_storage) ? local.dropbox_secrets : {},
     var.workflow_issues == "team4" ? local.trello_secrets : {},
   )
@@ -199,8 +201,28 @@ resource "google_cloud_run_v2_service" "api" {
         name  = "BASKD_WORKFLOW_ISSUES"
         value = var.workflow_issues
       }
+      # Level 4 (auth.tf): set only with user_auth.
       dynamic "env" {
-        for_each = var.workflow_issues == "team4" ? [var.trello_list_id] : []
+        for_each = local.api_user_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = local.api_user_secret_env
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.auth[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+      dynamic "env" {
+        for_each = var.workflow_issues == "team4" && !var.user_auth ? [var.trello_list_id] : []
         content {
           name  = "TRELLO_LIST_ID"
           value = env.value
@@ -251,6 +273,23 @@ resource "google_cloud_run_v2_service" "api" {
         name       = "calendar-key"
         mount_path = local.key_mount_dir
       }
+      dynamic "volume_mounts" {
+        for_each = local.user_auth ? [1] : []
+        content {
+          name       = "cloudsql"
+          mount_path = "/cloudsql"
+        }
+      }
+    }
+
+    dynamic "volumes" {
+      for_each = local.user_auth ? [1] : []
+      content {
+        name = "cloudsql"
+        cloud_sql_instance {
+          instances = [google_sql_database_instance.agent[0].connection_name]
+        }
+      }
     }
 
     volumes {
@@ -268,6 +307,7 @@ resource "google_cloud_run_v2_service" "api" {
   depends_on = [
     google_secret_manager_secret_iam_member.runtime_reads_key,
     google_secret_manager_secret_iam_member.runtime_reads_workflow,
+    google_secret_manager_secret_iam_member.auth_readers,
   ]
 }
 

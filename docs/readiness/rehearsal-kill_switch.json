@@ -1,0 +1,445 @@
+{
+  "config": {
+    "url": "http://127.0.0.1:18101",
+    "users": 6,
+    "duration": 160.0,
+    "task_interval": 30.0,
+    "poll_interval": 3,
+    "approval_wait": 10.0,
+    "ramp": 10,
+    "timeout": 30,
+    "turn_timeout": 120,
+    "retries": 1,
+    "bucket": 10,
+    "verify_api": "http://127.0.0.1:18100"
+  },
+  "elapsed_s": 173.7,
+  "requests": 416,
+  "rps_incoming": 2.39,
+  "rps_completed": 2.12,
+  "unexpected_failure_ratio": 0.0754,
+  "eligible_requests": 398,
+  "rate_limited": 0,
+  "rejected": 18,
+  "ordinary_reads": {
+    "n": 318,
+    "p50_ms": 3,
+    "p95_ms": 7,
+    "p99_ms": 28,
+    "max_ms": 60
+  },
+  "operations": {
+    "approve": {
+      "requests": 28,
+      "ok": 22,
+      "timeouts": 0,
+      "errors": 0,
+      "rate_limited": 0,
+      "rejected": 6,
+      "error_codes": {
+        "writes_disabled": 6
+      },
+      "latency_all": {
+        "n": 28,
+        "p50_ms": 7,
+        "p95_ms": 18,
+        "p99_ms": 36,
+        "max_ms": 36
+      },
+      "latency_ok": {
+        "n": 22,
+        "p50_ms": 10,
+        "p95_ms": 18,
+        "p99_ms": 36,
+        "max_ms": 36
+      }
+    },
+    "create_conversation": {
+      "requests": 40,
+      "ok": 34,
+      "timeouts": 0,
+      "errors": 6,
+      "rate_limited": 0,
+      "rejected": 0,
+      "error_codes": {
+        "ConnectError": 6
+      },
+      "latency_all": {
+        "n": 40,
+        "p50_ms": 6,
+        "p95_ms": 12,
+        "p99_ms": 39,
+        "max_ms": 39
+      },
+      "latency_ok": {
+        "n": 34,
+        "p50_ms": 6,
+        "p95_ms": 28,
+        "p99_ms": 39,
+        "max_ms": 39
+      }
+    },
+    "get_proposal": {
+      "requests": 308,
+      "ok": 284,
+      "timeouts": 0,
+      "errors": 24,
+      "rate_limited": 0,
+      "rejected": 0,
+      "error_codes": {
+        "ConnectError": 24
+      },
+      "latency_all": {
+        "n": 308,
+        "p50_ms": 2,
+        "p95_ms": 6,
+        "p99_ms": 8,
+        "max_ms": 60
+      },
+      "latency_ok": {
+        "n": 284,
+        "p50_ms": 3,
+        "p95_ms": 6,
+        "p99_ms": 11,
+        "max_ms": 60
+      }
+    },
+    "send_message": {
+      "requests": 40,
+      "ok": 28,
+      "timeouts": 0,
+      "errors": 0,
+      "rate_limited": 0,
+      "rejected": 12,
+      "error_codes": {
+        "agent_disabled": 12
+      },
+      "latency_all": {
+        "n": 40,
+        "p50_ms": 4599,
+        "p95_ms": 5434,
+        "p99_ms": 5910,
+        "max_ms": 5910
+      },
+      "latency_ok": {
+        "n": 28,
+        "p50_ms": 4910,
+        "p95_ms": 5633,
+        "p99_ms": 5910,
+        "max_ms": 5910
+      }
+    }
+  },
+  "tasks": {
+    "started": 36,
+    "finished": 36,
+    "correct": 22,
+    "correct_ratio": 0.6111,
+    "started_per_min": 12.44,
+    "completed_per_min": 7.6,
+    "results": {
+      "correct": 22,
+      "failed:message:agent_disabled": 6,
+      "failed:approve:writes_disabled:pending": 6,
+      "failed:create:no_answer": 2
+    },
+    "first_reply": {
+      "n": 28,
+      "p50_ms": 4910,
+      "p95_ms": 5634,
+      "p99_ms": 5910,
+      "max_ms": 5910
+    },
+    "completion_excl_approval_wait": {
+      "n": 22,
+      "p50_ms": 5084,
+      "p95_ms": 7183,
+      "p99_ms": 7318,
+      "max_ms": 7318
+    },
+    "mean_approval_wait_s": 7.8
+  },
+  "in_flight": {
+    "tasks_mean": 2.53,
+    "tasks_max": 6,
+    "agent_turns_mean": 0.79,
+    "agent_turns_max": 4
+  },
+  "timeline": [
+    {
+      "t_s": 0,
+      "requests": 17,
+      "ok": 17,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 6,
+      "tasks_correct": 0,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 10,
+      "requests": 25,
+      "ok": 25,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 3,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 20,
+      "requests": 24,
+      "ok": 24,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 3,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 30,
+      "requests": 23,
+      "ok": 23,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 6,
+      "tasks_correct": 0,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 40,
+      "requests": 25,
+      "ok": 16,
+      "bad": 9,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 3,
+      "tasks_failed": 0,
+      "codes": {
+        "get_proposal:ConnectError": 9
+      }
+    },
+    {
+      "t_s": 50,
+      "requests": 24,
+      "ok": 24,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 3,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 60,
+      "requests": 30,
+      "ok": 19,
+      "bad": 0,
+      "rejected": 11,
+      "tasks_started": 6,
+      "tasks_correct": 0,
+      "tasks_failed": 5,
+      "codes": {
+        "send_message:agent_disabled": 11
+      }
+    },
+    {
+      "t_s": 70,
+      "requests": 20,
+      "ok": 19,
+      "bad": 0,
+      "rejected": 1,
+      "tasks_started": 0,
+      "tasks_correct": 0,
+      "tasks_failed": 1,
+      "codes": {
+        "send_message:agent_disabled": 1
+      }
+    },
+    {
+      "t_s": 80,
+      "requests": 21,
+      "ok": 17,
+      "bad": 4,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 0,
+      "tasks_failed": 0,
+      "codes": {
+        "get_proposal:ConnectError": 4
+      }
+    },
+    {
+      "t_s": 90,
+      "requests": 27,
+      "ok": 27,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 6,
+      "tasks_correct": 0,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 100,
+      "requests": 26,
+      "ok": 22,
+      "bad": 0,
+      "rejected": 4,
+      "tasks_started": 0,
+      "tasks_correct": 0,
+      "tasks_failed": 4,
+      "codes": {
+        "approve:writes_disabled": 4
+      }
+    },
+    {
+      "t_s": 110,
+      "requests": 23,
+      "ok": 21,
+      "bad": 0,
+      "rejected": 2,
+      "tasks_started": 0,
+      "tasks_correct": 0,
+      "tasks_failed": 2,
+      "codes": {
+        "approve:writes_disabled": 2
+      }
+    },
+    {
+      "t_s": 120,
+      "requests": 28,
+      "ok": 11,
+      "bad": 17,
+      "rejected": 0,
+      "tasks_started": 6,
+      "tasks_correct": 0,
+      "tasks_failed": 2,
+      "codes": {
+        "get_proposal:ConnectError": 11,
+        "create_conversation:ConnectError": 6
+      }
+    },
+    {
+      "t_s": 130,
+      "requests": 20,
+      "ok": 20,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 1,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 140,
+      "requests": 26,
+      "ok": 26,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 3,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 150,
+      "requests": 27,
+      "ok": 27,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 6,
+      "tasks_correct": 0,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 160,
+      "requests": 24,
+      "ok": 24,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 4,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 170,
+      "requests": 6,
+      "ok": 6,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 2,
+      "tasks_failed": 0,
+      "codes": {}
+    }
+  ],
+  "scenario": "kill_switch",
+  "environment": {
+    "where": "local, one machine; API memory provider + memory storage/issues",
+    "agent": "baskd.agent.loadtest (scripted model), SQLite state, one uvicorn worker",
+    "model_latency_ms": "2000,3000",
+    "python": "3.12.7",
+    "platform": "darwin"
+  },
+  "injected": [
+    {
+      "t_s": 0.7,
+      "event": "API up (memory provider)"
+    },
+    {
+      "t_s": 2.9,
+      "event": "agent up (scripted model)"
+    },
+    {
+      "t_s": 0.0,
+      "event": "load starts: kill_switch {'users': 6, 'duration': 160.0, 'task_interval': 30.0, 'poll_interval': 3, 'approval_wait': 10.0, 'ramp': 10, 'bucket': 10}"
+    },
+    {
+      "t_s": 43.1,
+      "event": "agent stopped (SIGTERM)"
+    },
+    {
+      "t_s": 45.1,
+      "event": "agent up (scripted model, {'disable_agent': 'true'})"
+    },
+    {
+      "t_s": 80.2,
+      "event": "agent stopped (SIGTERM)"
+    },
+    {
+      "t_s": 82.3,
+      "event": "agent up (scripted model, {'disable_writes': 'true'})"
+    },
+    {
+      "t_s": 125.1,
+      "event": "agent stopped (SIGTERM)"
+    },
+    {
+      "t_s": 127.1,
+      "event": "agent up (scripted model)"
+    },
+    {
+      "t_s": 173.3,
+      "event": "load finished"
+    },
+    {
+      "t_s": 173.5,
+      "event": "agent stopped (SIGTERM)"
+    },
+    {
+      "t_s": 173.7,
+      "event": "api stopped (SIGTERM)"
+    }
+  ],
+  "proposals_by_status_after": {
+    "executed": 22,
+    "pending": 6
+  }
+}

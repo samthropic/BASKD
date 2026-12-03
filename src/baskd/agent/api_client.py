@@ -5,8 +5,10 @@ its validation and error handling exactly as it does for any other client.
 
 On Cloud Run the API service is private: callers need a Google identity token for it. The
 agent service gets one for its own service account from the metadata server
-(:func:`metadata_identity_token`). That token proves which *service* is calling; the user
-behind the request is checked by the agent service before it calls.
+(:func:`metadata_identity_token`). That token proves which *service* is calling. It does
+not say which user: for that every call carries a short-lived user assertion signed by the
+agent service (:mod:`baskd.identity`), which the API verifies before choosing whose provider
+connections to use. :meth:`HttpBaskdApi.for_user` returns the client bound to one user.
 """
 
 from __future__ import annotations
@@ -22,9 +24,15 @@ from urllib.parse import quote
 
 import httpx2
 
+from baskd.identity import HEADER as ASSERTION_HEADER
+from baskd.identity import ActingUser, AssertionSigner
+
 METADATA_IDENTITY_URL = (
     "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity"
 )
+
+#: API errors that mean "this user must connect or reconnect a provider".
+CONNECTION_CODES = frozenset({"provider_not_connected", "provider_reconnect_required"})
 
 
 @dataclass
@@ -59,10 +67,30 @@ class HttpBaskdApi:
     """:class:`BaskdApi` over HTTP. ``token`` returns a bearer token, or None when not needed."""
 
     def __init__(
-        self, client: httpx2.Client, token: Callable[[], str | None] = lambda: None
+        self,
+        client: httpx2.Client,
+        token: Callable[[], str | None] = lambda: None,
+        signer: AssertionSigner | None = None,
+        user: ActingUser | None = None,
     ) -> None:
         self._client = client
         self._token = token
+        self._signer = signer
+        self._user = user
+
+    def for_user(self, user: ActingUser) -> HttpBaskdApi:
+        """The same client acting as ``user``: each call carries a fresh assertion for them.
+
+        Without a signer (an API in shared-account mode) the calls carry no user at all; an
+        API in ``user`` mode then refuses them.
+        """
+        return HttpBaskdApi(self._client, self._token, self._signer, user)
+
+    def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        """One JSON call as the bound user (the ``/connections`` routes are forwarded with it)."""
+        if body is None:
+            return self._call(method, path)
+        return self._call(method, path, json=body)
 
     def list_events(self, start: datetime, end: datetime, limit: int) -> list[dict[str, Any]]:
         body = self._call(
@@ -93,6 +121,8 @@ class HttpBaskdApi:
             ) from error
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        if self._signer is not None and self._user is not None:
+            headers[ASSERTION_HEADER] = self._signer.sign(self._user)
         try:
             response = self._client.request(method, path, headers=headers, **kwargs)
         except httpx2.TimeoutException as error:

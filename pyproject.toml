@@ -29,6 +29,11 @@ dependencies = [
     "opentelemetry-exporter-gcp-trace>=1.7",
     "anthropic>=1.0",
     "psycopg[binary]>=3.2",
+    "authlib>=1.9.11",
+    "joserfc>=1.8.0",
+    "cryptography>=50.0.2",
+    "keyring>=25.7.0",
+    "requests>=2.34.2",
 ]
 
 [project.scripts]
@@ -71,7 +76,7 @@ team1-dropbox-storage = { git = "https://github.com/Dayana20/sandbox", rev = "78
 # Issue tracker contract and Team 4's Trello implementation. `rev`, not `tag`: Team 4's package
 # names the contract with a direct reference, and only `rev` resolves to the same URL.
 issue-tracker-contract = { git = "https://github.com/Tyler-Arciniaga/OSPSD-Team-4.git", rev = "issue-tracker-contract-v1.1.0", subdirectory = "contract" }
-team-4-issue-tracker-trello = { git = "https://github.com/Tyler-Arciniaga/OSPSD-Team-4.git", rev = "team-4-issue-tracker-trello-v1.0.0", subdirectory = "team-4-trello-impl" }
+team-4-issue-tracker-trello = { git = "https://github.com/Tyler-Arciniaga/OSPSD-Team-4.git", rev = "team-4-issue-tracker-trello-v1.1.0", subdirectory = "team-4-trello-impl" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -114,6 +119,9 @@ module = [
     "google.*",
     "google_auth_httplib2",
     "httplib2.*",
+    "authlib.*",
+    "dropbox",
+    "requests.*",
 ]
 ignore_missing_imports = true
 

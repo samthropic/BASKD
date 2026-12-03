@@ -33,6 +33,12 @@ variable "agent_database" {
   default     = false
 }
 
+variable "agent_background" {
+  description = "Run background tasks (/v1/tasks): CPU stays allocated between requests and one instance is always up, so the in-process worker keeps polling. Needs agent_database (tasks must outlive the instance). Costs an always-on instance (DESIGN.md P12)."
+  type        = bool
+  default     = false
+}
+
 variable "agent_database_tier" {
   description = "Cloud SQL machine type for the agent's database."
   type        = string
@@ -49,6 +55,7 @@ locals {
   agent_name = "${local.name}-agent"
   agent_on   = var.agent_image != null && var.image != null
   agent_db   = local.agent_on && var.agent_database
+  agent_bg   = local.agent_db && var.agent_background
 }
 
 # The agent's state (conversations, pending proposals, run records) lives in Cloud SQL so it
@@ -178,6 +185,11 @@ resource "google_cloud_run_v2_service" "agent" {
 
   lifecycle {
     ignore_changes = [client, client_version]
+
+    precondition {
+      condition     = !var.agent_background || var.agent_database
+      error_message = "agent_background needs agent_database: background tasks must survive the instance."
+    }
   }
 
   template {
@@ -189,8 +201,11 @@ resource "google_cloud_run_v2_service" "agent" {
     # One instance: approvals take an in-process lock as well as the database's
     # compare-and-set. Without the database (agent_database = false) state is SQLite on the
     # instance and a new instance starts empty.
+    #
+    # Background runs (agent_bg) keep that one instance up: the worker that polls the tasks
+    # table lives in it. Without them the service scales to zero.
     scaling {
-      min_instance_count = 0
+      min_instance_count = local.agent_bg ? 1 : 0
       max_instance_count = 1
     }
 
@@ -223,6 +238,9 @@ resource "google_cloud_run_v2_service" "agent" {
           memory = "1Gi"
         }
         startup_cpu_boost = true
+        # Background runs work between requests, which a request-only CPU would throttle to
+        # near zero; leases would then expire mid-run and tasks would crawl.
+        cpu_idle = !local.agent_bg
       }
 
       dynamic "volume_mounts" {
@@ -259,6 +277,30 @@ resource "google_cloud_run_v2_service" "agent" {
           }
         }
       }
+      # Level 4 (auth.tf): set only with user_auth.
+      dynamic "env" {
+        for_each = local.agent_user_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = local.agent_user_secret_env
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.auth[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+      env {
+        name  = "BASKD_AGENT_BACKGROUND"
+        value = tostring(local.agent_bg)
+      }
       env {
         name  = "BASKD_AGENT_KEYS"
         value = var.agent_keys
@@ -291,6 +333,7 @@ resource "google_cloud_run_v2_service" "agent" {
   depends_on = [
     google_secret_manager_secret_iam_member.agent_reads_model_key,
     google_secret_manager_secret_iam_member.agent_reads_database_url,
+    google_secret_manager_secret_iam_member.auth_readers,
     google_project_iam_member.agent_sql_client,
   ]
 }
