@@ -29,6 +29,9 @@ class HealthResponse(BaseModel):
     #: Which storage and issue-tracker implementations the HW3 workflow is configured with.
     workflow_storage: str
     workflow_issues: str
+    #: ``shared`` (one developer account) or ``user`` (Level 4: every data route needs a user
+    #: assertion from the agent service). The deploy smoke check picks its checks from this.
+    auth_mode: str
 
 
 class ReadyResponse(BaseModel):
@@ -47,6 +50,7 @@ def health(provider: Provider, request: Request) -> HealthResponse:
         version=__version__,
         workflow_storage=settings.workflow_storage,
         workflow_issues=settings.workflow_issues,
+        auth_mode=settings.auth_mode,
     )
 
 
