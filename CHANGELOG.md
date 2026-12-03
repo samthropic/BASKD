@@ -104,6 +104,9 @@ Release notes on GitHub are built from the matching section here.
   store's contract runs against both databases.
 
 ### Fixed
+- `infra/auth.tf` no longer creates a second `dropbox-app-secret` (the prod apply failed with
+  409: `main.tf` already manages it). In `user_auth` mode the API reads `main.tf`'s Dropbox app
+  secret; it is the same Dropbox app.
 - `infra/README.md` "Agent database": the first setup now creates the `prepd` user with gcloud
   and imports it (Terraform's create failed: Cloud SQL needs a password for PostgreSQL users),
   and says the agent image must be rebuilt from `main` at or after #95. Both problems came up in

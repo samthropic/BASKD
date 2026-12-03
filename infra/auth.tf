@@ -11,7 +11,7 @@
 #   assertion-private-key          reads           -      (API has only the public key)
 #   google-oauth-client-secret     reads (sign-in) reads (Calendar connect)
 #   token-encryption-keys          -               reads  (agent never sees provider tokens)
-#   dropbox-app-secret             -               reads
+#   dropbox-app-secret             -               reads  (main.tf's secret: same Dropbox app)
 #   connections-database-url       -               reads  (own database and database user)
 #
 # As everywhere in this stack, Terraform creates empty secrets; a person adds the values with
@@ -73,7 +73,6 @@ locals {
     "assertion-private-key"      = ["agent"]
     "google-oauth-client-secret" = ["agent", "api"]
     "token-encryption-keys"      = ["api"]
-    "dropbox-app-secret"         = ["api"]
     "connections-database-url"   = ["api"]
   }
   auth_readers = merge([
@@ -94,11 +93,14 @@ locals {
     BASKD_TRELLO_API_KEY         = var.trello_api_key
     BASKD_OAUTH_REDIRECT_URI     = var.oauth_redirect_uri
   } : {}
+  # Values are secret ids. The Dropbox app secret is the one main.tf already manages (and the
+  # API already reads): one Dropbox app serves both modes, and a second secret of the same name
+  # cannot be created.
   api_user_secret_env = local.user_auth ? {
-    BASKD_TOKEN_ENCRYPTION_KEYS      = "token-encryption-keys"
-    BASKD_GOOGLE_OAUTH_CLIENT_SECRET = "google-oauth-client-secret"
-    BASKD_DROPBOX_APP_SECRET         = "dropbox-app-secret"
-    BASKD_DATABASE_URL               = "connections-database-url"
+    BASKD_TOKEN_ENCRYPTION_KEYS      = google_secret_manager_secret.auth["token-encryption-keys"].secret_id
+    BASKD_GOOGLE_OAUTH_CLIENT_SECRET = google_secret_manager_secret.auth["google-oauth-client-secret"].secret_id
+    BASKD_DROPBOX_APP_SECRET         = google_secret_manager_secret.workflow["DROPBOX_APP_SECRET"].secret_id
+    BASKD_DATABASE_URL               = google_secret_manager_secret.auth["connections-database-url"].secret_id
   } : {}
 
   agent_user_env = local.user_auth ? {

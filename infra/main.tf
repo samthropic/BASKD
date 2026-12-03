@@ -215,7 +215,7 @@ resource "google_cloud_run_v2_service" "api" {
           name = env.key
           value_source {
             secret_key_ref {
-              secret  = google_secret_manager_secret.auth[env.value].secret_id
+              secret  = env.value
               version = "latest"
             }
           }

@@ -509,8 +509,8 @@ run "user_auth_gives_each_service_only_its_own_secrets" {
   }
 
   assert {
-    condition     = toset(keys(google_secret_manager_secret_iam_member.auth_readers)) == toset(["assertion-private-key/agent", "google-oauth-client-secret/agent", "google-oauth-client-secret/api", "token-encryption-keys/api", "dropbox-app-secret/api", "connections-database-url/api"])
-    error_message = "Secret access must be exactly: signing key to the agent; token key, Dropbox secret and connection database to the API; Google client secret to both."
+    condition     = toset(keys(google_secret_manager_secret_iam_member.auth_readers)) == toset(["assertion-private-key/agent", "google-oauth-client-secret/agent", "google-oauth-client-secret/api", "token-encryption-keys/api", "connections-database-url/api"])
+    error_message = "Secret access must be exactly: signing key to the agent; token key and connection database to the API; Google client secret to both (the Dropbox app secret is main.tf's)."
   }
 
   assert {
