@@ -1,0 +1,14 @@
+Prepd load test: 3 users, 300 s, one task per user every 100 s, polling every 5 s, approval wait 10 s, target https://baskd-agent-2h3zmmmvma-ue.a.run.app
+elapsed 300.3 s; 186 requests; incoming 0.62 RPS, completed 0.62 RPS
+unexpected errors+timeouts: 0.00% of 186 eligible requests; rate-limited 0; deliberately rejected 0
+tasks: 9 started (1.8/min), 9 correct (1.8/min, 100.00% of finished); results {'correct': 9}
+in flight: tasks mean 0.6 max 3; agent turns mean 0.22 max 1
+
+operation                              n    ok  t/o  err  429  rej     p50     p95     p99     max  (ms, all answers)
+approve                                9     9    0    0    0    0    2522    2880    2880    2880
+create_conversation                    9     9    0    0    0    0      47     167     167     167
+get_proposal                         159   159    0    0    0    0      46     120     128     180
+send_message                           9     9    0    0    0    0    7115    9084    9084    9084
+ordinary reads (ok only)             168                                46     120     167     180
+task: time to first reply              9                              7115    9084    9084    9084
+task: completion excl. approval        9                             10183   12068   12068   12068

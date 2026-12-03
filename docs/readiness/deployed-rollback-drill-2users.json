@@ -1,0 +1,274 @@
+{
+  "config": {
+    "url": "https://baskd-agent-2h3zmmmvma-ue.a.run.app",
+    "users": 2,
+    "duration": 300.0,
+    "task_interval": 100.0,
+    "poll_interval": 2.0,
+    "approval_wait": 10.0,
+    "ramp": 20.0,
+    "timeout": 30,
+    "turn_timeout": 120,
+    "retries": 1,
+    "bucket": 30.0,
+    "verify_api": null,
+    "slots_from": "2026-12-16"
+  },
+  "elapsed_s": 300.3,
+  "requests": 251,
+  "rps_incoming": 0.84,
+  "rps_completed": 0.83,
+  "unexpected_failure_ratio": 0.0,
+  "eligible_requests": 249,
+  "rate_limited": 2,
+  "rejected": 0,
+  "ordinary_reads": {
+    "n": 237,
+    "p50_ms": 94,
+    "p95_ms": 109,
+    "p99_ms": 191,
+    "max_ms": 6702
+  },
+  "operations": {
+    "approve": {
+      "requests": 6,
+      "ok": 6,
+      "timeouts": 0,
+      "errors": 0,
+      "rate_limited": 0,
+      "rejected": 0,
+      "error_codes": {},
+      "latency_all": {
+        "n": 6,
+        "p50_ms": 2253,
+        "p95_ms": 2761,
+        "p99_ms": 2761,
+        "max_ms": 2761
+      },
+      "latency_ok": {
+        "n": 6,
+        "p50_ms": 2253,
+        "p95_ms": 2761,
+        "p99_ms": 2761,
+        "max_ms": 2761
+      }
+    },
+    "create_conversation": {
+      "requests": 6,
+      "ok": 6,
+      "timeouts": 0,
+      "errors": 0,
+      "rate_limited": 0,
+      "rejected": 0,
+      "error_codes": {},
+      "latency_all": {
+        "n": 6,
+        "p50_ms": 49,
+        "p95_ms": 191,
+        "p99_ms": 191,
+        "max_ms": 191
+      },
+      "latency_ok": {
+        "n": 6,
+        "p50_ms": 49,
+        "p95_ms": 191,
+        "p99_ms": 191,
+        "max_ms": 191
+      }
+    },
+    "get_proposal": {
+      "requests": 233,
+      "ok": 231,
+      "timeouts": 0,
+      "errors": 0,
+      "rate_limited": 2,
+      "rejected": 0,
+      "error_codes": {
+        "429": 2
+      },
+      "latency_all": {
+        "n": 233,
+        "p50_ms": 94,
+        "p95_ms": 109,
+        "p99_ms": 6702,
+        "max_ms": 20871
+      },
+      "latency_ok": {
+        "n": 231,
+        "p50_ms": 94,
+        "p95_ms": 106,
+        "p99_ms": 173,
+        "max_ms": 6702
+      }
+    },
+    "send_message": {
+      "requests": 6,
+      "ok": 6,
+      "timeouts": 0,
+      "errors": 0,
+      "rate_limited": 0,
+      "rejected": 0,
+      "error_codes": {},
+      "latency_all": {
+        "n": 6,
+        "p50_ms": 6990,
+        "p95_ms": 8975,
+        "p99_ms": 8975,
+        "max_ms": 8975
+      },
+      "latency_ok": {
+        "n": 6,
+        "p50_ms": 6990,
+        "p95_ms": 8975,
+        "p99_ms": 8975,
+        "max_ms": 8975
+      }
+    }
+  },
+  "tasks": {
+    "started": 6,
+    "finished": 6,
+    "correct": 6,
+    "correct_ratio": 1.0,
+    "started_per_min": 1.2,
+    "completed_per_min": 1.2,
+    "results": {
+      "correct": 6
+    },
+    "first_reply": {
+      "n": 6,
+      "p50_ms": 6990,
+      "p95_ms": 8975,
+      "p99_ms": 8975,
+      "max_ms": 8975
+    },
+    "completion_excl_approval_wait": {
+      "n": 6,
+      "p50_ms": 9515,
+      "p95_ms": 12014,
+      "p99_ms": 12014,
+      "max_ms": 12014
+    },
+    "mean_approval_wait_s": 10.0
+  },
+  "in_flight": {
+    "tasks_mean": 0.39,
+    "tasks_max": 2,
+    "agent_turns_mean": 0.15,
+    "agent_turns_max": 1
+  },
+  "timeline": [
+    {
+      "t_s": 0,
+      "requests": 21,
+      "ok": 21,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 2,
+      "tasks_correct": 2,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 30,
+      "requests": 29,
+      "ok": 29,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 0,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 60,
+      "requests": 4,
+      "ok": 2,
+      "bad": 0,
+      "rejected": 2,
+      "tasks_started": 0,
+      "tasks_correct": 0,
+      "tasks_failed": 0,
+      "codes": {
+        "get_proposal:429": 2
+      }
+    },
+    {
+      "t_s": 90,
+      "requests": 26,
+      "ok": 26,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 2,
+      "tasks_correct": 1,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 120,
+      "requests": 28,
+      "ok": 28,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 1,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 150,
+      "requests": 29,
+      "ok": 29,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 0,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 180,
+      "requests": 28,
+      "ok": 28,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 1,
+      "tasks_correct": 0,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 210,
+      "requests": 28,
+      "ok": 28,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 1,
+      "tasks_correct": 2,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 240,
+      "requests": 29,
+      "ok": 29,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 0,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 270,
+      "requests": 29,
+      "ok": 29,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 0,
+      "tasks_failed": 0,
+      "codes": {}
+    }
+  ]
+}

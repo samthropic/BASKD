@@ -1,0 +1,215 @@
+{
+  "config": {
+    "url": "https://baskd-agent-2h3zmmmvma-ue.a.run.app",
+    "users": 3,
+    "duration": 300.0,
+    "task_interval": 100.0,
+    "poll_interval": 5.0,
+    "approval_wait": 10.0,
+    "ramp": 30.0,
+    "timeout": 30,
+    "turn_timeout": 120,
+    "retries": 1,
+    "bucket": 60.0,
+    "verify_api": null,
+    "slots_from": "2026-12-14"
+  },
+  "elapsed_s": 300.3,
+  "requests": 186,
+  "rps_incoming": 0.62,
+  "rps_completed": 0.62,
+  "unexpected_failure_ratio": 0.0,
+  "eligible_requests": 186,
+  "rate_limited": 0,
+  "rejected": 0,
+  "ordinary_reads": {
+    "n": 168,
+    "p50_ms": 46,
+    "p95_ms": 120,
+    "p99_ms": 167,
+    "max_ms": 180
+  },
+  "operations": {
+    "approve": {
+      "requests": 9,
+      "ok": 9,
+      "timeouts": 0,
+      "errors": 0,
+      "rate_limited": 0,
+      "rejected": 0,
+      "error_codes": {},
+      "latency_all": {
+        "n": 9,
+        "p50_ms": 2522,
+        "p95_ms": 2880,
+        "p99_ms": 2880,
+        "max_ms": 2880
+      },
+      "latency_ok": {
+        "n": 9,
+        "p50_ms": 2522,
+        "p95_ms": 2880,
+        "p99_ms": 2880,
+        "max_ms": 2880
+      }
+    },
+    "create_conversation": {
+      "requests": 9,
+      "ok": 9,
+      "timeouts": 0,
+      "errors": 0,
+      "rate_limited": 0,
+      "rejected": 0,
+      "error_codes": {},
+      "latency_all": {
+        "n": 9,
+        "p50_ms": 47,
+        "p95_ms": 167,
+        "p99_ms": 167,
+        "max_ms": 167
+      },
+      "latency_ok": {
+        "n": 9,
+        "p50_ms": 47,
+        "p95_ms": 167,
+        "p99_ms": 167,
+        "max_ms": 167
+      }
+    },
+    "get_proposal": {
+      "requests": 159,
+      "ok": 159,
+      "timeouts": 0,
+      "errors": 0,
+      "rate_limited": 0,
+      "rejected": 0,
+      "error_codes": {},
+      "latency_all": {
+        "n": 159,
+        "p50_ms": 46,
+        "p95_ms": 120,
+        "p99_ms": 128,
+        "max_ms": 180
+      },
+      "latency_ok": {
+        "n": 159,
+        "p50_ms": 46,
+        "p95_ms": 120,
+        "p99_ms": 128,
+        "max_ms": 180
+      }
+    },
+    "send_message": {
+      "requests": 9,
+      "ok": 9,
+      "timeouts": 0,
+      "errors": 0,
+      "rate_limited": 0,
+      "rejected": 0,
+      "error_codes": {},
+      "latency_all": {
+        "n": 9,
+        "p50_ms": 7115,
+        "p95_ms": 9084,
+        "p99_ms": 9084,
+        "max_ms": 9084
+      },
+      "latency_ok": {
+        "n": 9,
+        "p50_ms": 7115,
+        "p95_ms": 9084,
+        "p99_ms": 9084,
+        "max_ms": 9084
+      }
+    }
+  },
+  "tasks": {
+    "started": 9,
+    "finished": 9,
+    "correct": 9,
+    "correct_ratio": 1.0,
+    "started_per_min": 1.8,
+    "completed_per_min": 1.8,
+    "results": {
+      "correct": 9
+    },
+    "first_reply": {
+      "n": 9,
+      "p50_ms": 7115,
+      "p95_ms": 9084,
+      "p99_ms": 9084,
+      "max_ms": 9084
+    },
+    "completion_excl_approval_wait": {
+      "n": 9,
+      "p50_ms": 10183,
+      "p95_ms": 12068,
+      "p99_ms": 12068,
+      "max_ms": 12068
+    },
+    "mean_approval_wait_s": 10.0
+  },
+  "in_flight": {
+    "tasks_mean": 0.6,
+    "tasks_max": 3,
+    "agent_turns_mean": 0.22,
+    "agent_turns_max": 1
+  },
+  "timeline": [
+    {
+      "t_s": 0,
+      "requests": 34,
+      "ok": 34,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 3,
+      "tasks_correct": 3,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 60,
+      "requests": 38,
+      "ok": 38,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 2,
+      "tasks_correct": 0,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 120,
+      "requests": 39,
+      "ok": 39,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 1,
+      "tasks_correct": 3,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 180,
+      "requests": 39,
+      "ok": 39,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 3,
+      "tasks_correct": 2,
+      "tasks_failed": 0,
+      "codes": {}
+    },
+    {
+      "t_s": 240,
+      "requests": 36,
+      "ok": 36,
+      "bad": 0,
+      "rejected": 0,
+      "tasks_started": 0,
+      "tasks_correct": 1,
+      "tasks_failed": 0,
+      "codes": {}
+    }
+  ]
+}
