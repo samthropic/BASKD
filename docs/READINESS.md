@@ -5,7 +5,7 @@ not exist yet, the row says **not done** and names a proposed owner.
 
 | | |
 | --- | --- |
-| **Release candidate** | branch `feat/level5-readiness` on top of `fix/agent-durable-state` (PR #95), which is not yet applied to prod; prod runs v0.4.0 (`4b1caf5`) |
+| **Release candidate** | `main` at `b902fb8` (Levels 4.1, 4.2, 5 and background runs, #95, #101–#103). Since Dec 3 both services run the image built from `0937685` (`sha256:0221873…`; #103 changed only Terraform), with Cloud SQL state and Google sign-in on. The measurements below were taken before that, on the combined branch |
 | **Environment measured** | Local only: one macOS laptop (Apple Silicon), Python 3.12, one uvicorn worker per service, API on the memory provider, agent on the test-only scripted model (§2.1) |
 | **Deployed product** | Agent `baskd-agent` at https://baskd-agent-2h3zmmmvma-ue.a.run.app (public, Prepd access keys, max 1 instance, concurrency 10, `claude-opus-5-5`); API `baskd` (private, identity tokens). Project `baskd-calendar`, region `us-east1` |
 | **Record written** | 2026-12-02 (Arda, with Claude Code). Owners below are **proposals**; each owner accepts or swaps (AGENTS.md §1) |
@@ -20,9 +20,10 @@ Contents: [1. Launch and criteria](#1-launch-definition-and-acceptance-criteria)
 ### 1.1 Who and how much
 
 - **Audience.** Students of other teams in launch week (Dec 2–6), starting with our sister
-  teams 2 and 5, who share the calendar contract with us. Access is by personal Prepd access key
-  that we issue by hand (`python -m baskd.agent.keys <user>`); there is no self sign-up, so the
-  number of keys is the admission control.
+  teams 2 and 5, who share the calendar contract with us. Since Dec 3 people sign in with
+  Google (Level 4.1). The Google OAuth app is in Testing, so only the addresses on its
+  test-user list (100 at most) can sign in: that list is the admission control. Until Dec 3,
+  access was by access key issued by hand (`python -m baskd.agent.keys <user>`).
 - **Simultaneous users we promise: 10.** Reasoning: two sister teams of about 5 plus our own
   team, trying the product during the same class or demo slot. We test 3x that as a burst.
 - **Traffic mix per active user** (the `prepd` CLI journey, `src/prepd/cli.py`): one meeting-prep
@@ -407,14 +408,14 @@ restarts once #95 is applied.
 
 | Item | Status | User impact if it goes wrong | Mitigation | Proposed owner | Follow-up |
 | --- | --- | --- | --- | --- | --- |
-| Agent state in Cloud SQL (#95) applied to prod | **Blocks stage 0** | A new instance loses every pending proposal | Apply #95 (`agent_database = true` after the secret has a version) | Bryant | Dec 3 |
-| Agent alerts applied with a real inbox, and a test page received and cleared | **Blocks stage 1** | Failures go unnoticed | `infra/agent_observability.tf` (tested offline) | Bryant | Dec 3 |
+| Agent state in Cloud SQL (#95) applied to prod | **Done** Dec 3: a pending proposal survived revisions 00007 → 00010 | A new instance loses every pending proposal | `agent_database = true` (infra/README.md "Agent database") | Bryant | done |
+| Agent alerts applied with a real inbox, and a test page received and cleared | **Blocks stage 1**: the two alert policies and the dashboard were applied Dec 3; a test page has not been received yet | Failures go unnoticed | `infra/agent_observability.tf` (tested offline) | Bryant | Dec 3 |
 | Model spend limit and rate-limit tier checked | **Blocks stage 1** | Surprise bill; model 429s at a burst | Console spend limit $50 for the week; record the tier in §3 | Sam | Dec 3 |
 | Promised workload, local | Ready | — | §2.2 | Arda | done |
 | Overload (3x burst), local | Ready locally (§2.3); no app-level admission limit | Deployed: queueing beyond 10 slots, and spend | Per-user limit and spend limit (rows below) | Arda | done |
 | Model outage, API down, provider failure, restart, kill switch | Ready (rehearsed locally) | §5 | Runbook §4.4 | Arda | done |
 | Deployed load run (small) | Needs doing before stage 2 | Unknown Cloud Run/Cloud SQL latency | §2.4 command | Sam | Dec 4 |
-| Per-user limit on agent turns | In code with Levels 4.1 and 4.2 (combined branch): 20 model-calling messages per account per minute, and a daily token budget per account ([DESIGN.md P11](../DESIGN.md#p11-level-5-launch-readiness)); not yet measured under load | One user can spend the budget or fill the 10 slots | `429 rate_limited` with `Retry-After`, `429 token_budget_exceeded`; keys stay revocable | Karthik | Dec 4 |
+| Per-user limit on agent turns | Deployed Dec 3 with Levels 4.1 and 4.2: 20 model-calling messages per account per minute, and a daily token budget per account ([DESIGN.md P11](../DESIGN.md#p11-level-5-launch-readiness)); not yet measured under load | One user can spend the budget or fill the 10 slots | `429 rate_limited` with `Retry-After`, `429 token_budget_exceeded`; keys stay revocable | Karthik | Dec 4 |
 | Stuck `executing` released automatically (startup sweep) | Needs fixing | A proposal killed mid-run stays stuck until an operator runs §4.4 | Runbook SQL (tested) | Karthik | Dec 5 |
 | Eval case: calendar read fails, model still proposes | Needs doing | A proposal that ignores existing meetings | Approval's duplicate check still runs | Arda | Dec 4 |
 | Kill switches as Terraform variables | Needs fixing | An apply silently re-enables a switched-off agent | Check before applying (§4.1) | Bryant | Dec 4 |
