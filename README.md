@@ -144,6 +144,11 @@ for a provider password. If you have no connection, Prepd says so and stops; it 
 the team's account or anyone else's. If you lose access to your Google account, recover it
 with Google: Prepd has no password of its own to reset. `prepd connect` listens on
 `127.0.0.1:8765` for the browser to come back; if that port is busy, close what uses it.
+`prepd connect trello` authorizes whichever Trello account your browser is logged in to, and
+that account needs at least one open board with a list; otherwise it says "no open lists" (check
+the avatar on trello.com, or create a board and connect again). Set `PREPD_AGENT_URL` in every
+new terminal (or in your shell profile): sessions are stored per agent URL, so without it
+`prepd` looks for a session on `localhost` and says you are not signed in.
 `prepd prep` (the fixed workflow, sent straight to the API) only works against an API in
 shared-account mode. To remove your data, disconnect each provider and ask the team to delete
 the account (an operator step, see [DESIGN.md P9](DESIGN.md#p9-level-41-secure-the-service)).

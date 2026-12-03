@@ -109,6 +109,10 @@ Release notes on GitHub are built from the matching section here.
   store's contract runs against both databases.
 
 ### Fixed
+- Docs after switching sign-in on in prod (Dec 3): `docs/HUMAN_STEPS.md` §9 records what was
+  done and adds the steps we missed (Dropbox "Enable additional users", importing the
+  connections database and user, moving the API image first); the README warns about the
+  Trello account and `PREPD_AGENT_URL`; `docs/READINESS.md` no longer says #95 is unapplied.
 - `infra/auth.tf` no longer creates a second `dropbox-app-secret` (the prod apply failed with
   409: `main.tf` already manages it). In `user_auth` mode the API reads `main.tf`'s Dropbox app
   secret; it is the same Dropbox app.
