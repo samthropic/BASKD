@@ -139,25 +139,39 @@ class AgentAuth:
         """
 
         def dependency(request: Request) -> str:
-            principal = self.principal(request)
-            if not principal.allows(scope):
-                security_event(
-                    "authorize",
-                    "denied",
-                    principal.account_id,
-                    credential=principal.credential_id,
-                    reason=f"missing_scope:{scope}",
-                )
-                raise AuthError(
-                    403, "insufficient_scope", f"This access token lacks the '{scope}' scope"
-                )
-            if spends:
-                self._limited(
-                    self._message_limit, principal.account_id, principal.account_id, "message"
-                )
-            return principal.account_id
+            return self._authorize(self.principal(request), scope, spends)
 
         return dependency
+
+    def authorize(self, request: Request, scope: str, *, spends: bool = False) -> str:
+        """Like :meth:`user`, for a request already authenticated by :meth:`principal`.
+
+        For routes whose scope depends on the body (``POST /v1/tasks``): the request is
+        counted once, then checked here for the scope the body needs.
+        """
+        return self._authorize(request.state.principal, scope, spends)
+
+    def still_valid(self, account_id: str, credential_id: str, kind: str, scope: str) -> bool:
+        """Whether a credential seen earlier still stands (see ``Authenticator.still_valid``)."""
+        return self._authenticator.still_valid(account_id, credential_id, kind, scope)
+
+    def _authorize(self, principal: Principal, scope: str, spends: bool) -> str:
+        if not principal.allows(scope):
+            security_event(
+                "authorize",
+                "denied",
+                principal.account_id,
+                credential=principal.credential_id,
+                reason=f"missing_scope:{scope}",
+            )
+            raise AuthError(
+                403, "insufficient_scope", f"This access token lacks the '{scope}' scope"
+            )
+        if spends:
+            self._limited(
+                self._message_limit, principal.account_id, principal.account_id, "message"
+            )
+        return principal.account_id
 
     def api(self, request: Request) -> Any:
         """The API client acting as this request's authenticated user, and nobody else."""

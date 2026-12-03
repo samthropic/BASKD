@@ -167,6 +167,30 @@ class Authenticator:
         scopes = frozenset(token.scopes) & frozenset(SCOPES)
         return Principal(token.account_id, token.id, "token", scopes, token.expires_at)
 
+    def still_valid(self, account_id: str, credential_id: str, kind: str, scope: str) -> bool:
+        """Whether a credential that authenticated earlier still stands, with ``scope``.
+
+        For work that runs after the request that asked for it (background tasks, DESIGN.md
+        P12): the credential is looked up by its id, not its secret, and must still belong to
+        ``account_id``, be unrevoked, unexpired, on an enabled account, and grant ``scope``.
+        The idle timeout is not applied, since the request that queued the work was a use.
+        """
+        if kind == "static":
+            return any(
+                user == account_id and "static:" + known[:12] == credential_id
+                for known, user in self._static.items()
+            )
+        if kind == "session":
+            found = self._accounts.sessions(account_id)
+        elif kind == "token":
+            found = self._accounts.tokens(account_id)
+        else:
+            return False
+        credential = next((c for c in found if c.id == credential_id), None)
+        if credential is None or self._problem(credential, self._clock()) is not None:
+            return False
+        return kind == "session" or scope in credential.scopes
+
     def _problem(self, credential: Credential, now: datetime) -> str | None:
         if credential.revoked_at is not None:
             return "revoked"

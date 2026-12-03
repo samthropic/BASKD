@@ -1582,6 +1582,164 @@ branch:
   token budget (`429 token_budget_exceeded`). Both are per instance or per database as
   described in P9.7 and P10; neither has been exercised by a deployed load run.
 
+## P12. Run in the background (extra credit)
+
+**Goal.** A user hands a request off ("prepare Friday's retro"), closes the terminal, and comes
+back to a checked proposal; or hands off an approval they already made and comes back to its
+outcome. They can see status and progress, see what needs them, and cancel. Code:
+`src/baskd/agent/tasks.py` (job table, lease, worker, recovery) and `task_api.py` (routes);
+the foreground routes are unchanged.
+
+**Choice: a durable jobs table plus an in-process polling worker with leases, on one
+always-on instance (`cpu_idle = false`, `min_instance_count = 1`).** A task is a row in the
+agent's database (Cloud SQL when deployed): the requesting user, the conversation, the
+request, status, attempts, the lease and the result. `POST /v1/tasks` inserts the row and
+answers `202`; nothing about the task lives only in memory or depends on the client staying
+connected. A worker thread in the agent process polls every 2 s, takes a row with a
+compare-and-set (`UPDATE ... WHERE status = 'queued' OR (status = 'running' AND
+lease_expires_at < now)`), and renews its 120 s lease before every model call and every
+calendar read. It writes the result only while it still holds the lease (`WHERE lease_owner =
+me AND status = 'running'`), so a worker that lost its lease cannot overwrite a takeover.
+Terraform: `agent_background = true` (requires `agent_database`) sets `cpu_idle = false`,
+keeps one instance up and sets `BASKD_AGENT_BACKGROUND=true`; it is off by default and has not
+been applied.
+
+Why this one, for our system as it is:
+- Any design needs the durable record and an atomic claim: Cloud Tasks delivers at least
+  once, and a Cloud Run job can be retried, so both would still need the table and the
+  compare-and-set. The table and the lease are the part that makes restarts safe; the
+  delivery mechanism is the smaller decision.
+- The service already runs at most one instance (P3) and its state is already in Cloud SQL.
+  The worker adds one thread and no new Google service, IAM binding or public endpoint.
+- It is testable offline: the tests drive `run_once` with a scripted model, a controllable
+  clock and simulated crashes, on SQLite and PostgreSQL.
+- Honest cost: with CPU allocated between requests the instance is billed around the clock
+  rather than per request, which is why it is a switch, not the default.
+
+**Alternative we would move to next: Cloud Tasks pushing to an internal endpoint.**
+`POST /v1/tasks` would insert the row and enqueue a Cloud Task that calls
+`POST /internal/tasks/{id}/run` with an OIDC token for a dedicated service account. CPU is
+then allocated only while a task runs, the service can scale to zero again, and Cloud Tasks
+supplies retries with backoff and a dispatch-rate limit. We did not choose it now because it
+adds a queue, a second identity, and token verification inside the app (the service's
+invoker binding is `allUsers` so that Prepd access keys reach the app, so Cloud Run IAM cannot
+protect the internal route); each run is bounded by the request timeout (180 s today); and the
+claim and lease logic stays exactly as it is. A Cloud Run job per task was rejected: every task
+would pay a cold start of the image (over 30 s on Dec 2; see the startup probe in
+`infra/agent.tf`), longer than a typical turn (5 s, P6).
+
+**States.** `queued → running → needs_input | needs_approval | done | failed | cancelled`.
+A running task whose lease expires goes back to being claimable and is `running` again under
+a new owner with `attempts + 1`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: POST /v1/tasks (202)
+    queued --> cancelled: cancel
+    queued --> running: worker claims (CAS + lease)
+    running --> running: lease expired, another worker takes over
+    running --> needs_approval: proposal stored (turn)
+    running --> needs_input: model asked a question
+    running --> done: answered / approval executed
+    running --> failed: limit, model down, refused approval, interrupted, uncertain write
+    running --> cancelled: cancel flag seen before the next step
+    needs_approval --> cancelled: cancel (proposal withdrawn)
+    needs_input --> cancelled: cancel
+```
+
+**Approvals stay human.** A background turn gets the same model, tools, limits and proposal
+checks as a foreground one, but its API client refuses `meeting_prep`: background work stops
+at `needs_approval`. Executing goes through `approve()` in either case, with the user's quoted
+`payload_hash`, the TTL and the compare-and-set to `executing`. A background approval is
+checked when submitted (owner, `pending`, hash) and again by `approve()` when it runs, which
+includes Level 4.2's recheck of the stored payload (P10): a payload changed after it was
+proposed fails the task with `proposal_invalid` and the proposal becomes `invalid`.
+
+**Acting for the owner (Levels 4.1 and 4.2).** Tasks use the same authentication as every
+other route (P9): a session, a personal access token or an operator key. Submitting a turn
+needs the `chat` scope and counts against the account's per-minute message limit, like a
+foreground message; submitting an approval needs `approve`; reading and cancelling need
+`chat`. A task is filed under the caller's **account id**, so a user sees the same tasks
+whichever credential they use. The task row also records the *id* and kind of the credential
+that submitted it (never its secret). The worker has no request to take a user from, so for
+every API call it makes for the task (calendar reads during a turn, the duplicate check and
+`meeting_prep` during an approval, the calendar check after an interrupted write) it signs a
+fresh 60-second user assertion for the task's owner and that credential, exactly as a
+foreground request would; in `user` mode the API therefore acts with the owner's own
+connections and nobody else's. Before running, the worker checks that the credential still
+stands (not revoked or expired, account not disabled, scope still granted); if not, the task
+fails with `credential_revoked` and calls nothing, and a pending proposal stays pending for a
+live credential to approve. The daily token budget (P10) counts background turns against the
+same account: a turn is refused at submission when the allowance is used
+(`429 token_budget_exceeded`), and a queued turn that finds it used fails with that code.
+Tests: `tests/unit/test_background_level4.py`, on the full stack in `user` mode.
+
+**Recovery: what a takeover does depends on what was stored, not on what might have
+happened.**
+
+| The worker died... | The next worker | Test |
+| --- | --- | --- |
+| During a turn, before anything was stored | Runs the turn again. A turn only reads providers and writes our database, so a rerun has no external effect | `test_lease_held_means_no_second_worker_and_expiry_means_resume` |
+| After the turn's proposal was stored | Finishes as `needs_approval` with that proposal; the model is not called again (reconcile before create: proposals in this conversation since the task first started) | `test_crash_after_the_proposal_is_stored_does_not_ask_the_model_again` |
+| After the turn's messages were stored | Finishes from them (the conversation length was recorded when the turn started) | `test_crash_after_the_turn_was_stored_finishes_from_it` |
+| Twice, with nothing stored | Fails the task (`interrupted`) after `TASK_MAX_ATTEMPTS` | `test_interrupted_again_and_again_fails_cleanly` |
+| During an approval, before the proposal was marked `executing` | Approves normally; nothing had been sent | `test_crash_before_the_write_resumes_the_approval` |
+| During an approval, with the proposal `executing` | Does **not** resend. Reads the calendar for an event with the proposal's exact title and time (`find_existing_event`, the check approval uses before creating), records the proposal as failed and uncertain with what it found, tells the conversation, and fails the task with `outcome_uncertain` | `test_crash_after_the_write_is_reported_uncertain_and_not_sent_again`, `test_uncertain_write_when_the_calendar_cannot_be_checked_either` |
+| After the approval's outcome was stored | Reports that outcome | `test_crash_after_the_write_was_recorded_finishes_without_resending` |
+
+**Cancellation.** A queued task, or one waiting for the user, is cancelled at once; a pending
+proposal it is waiting on is withdrawn. A running turn has a flag set and stops before its
+next model call or read; its partial turn is not stored, and a proposal it had already made is
+withdrawn. A running approval that has started its write finishes; the task says the cancel
+arrived too late and that nothing was undone. Cancelling a conversation also stops its
+background turn. Tests: `TestCancel`.
+
+**Isolation and limits.** Every task query filters by the authenticated user; another user's
+task id is `404`, and they cannot start a task in someone else's conversation or approve
+their proposal (`TestIsolation`). At most `MAX_ACTIVE_TASKS` (3) queued or running per user
+(`429 too_many_tasks`), one queued or running turn per conversation (`409
+conversation_busy`), a background turn's wall-clock limit of `TASK_TIMEOUT_SECONDS` (240 s, it
+is not bound by an HTTP request) plus the usual model and tool call limits, and an optional
+`Idempotency-Key` scoped to the user (same key, other arguments: `409`) (`TestLimits`,
+`TestIdempotency`). Progress events hold step names and counts only, never model text or
+event contents.
+
+**Coming back.** `GET /v1/tasks` marks tasks that need the user or finished since they last
+read them (`attention`); `prepd tasks` shows them with `*`, and `prepd status <id> --wait`
+waits in the terminal. There is no push notification (email, Slack); the handout lists those
+as optional.
+
+**Validity.** A proposal made in the background expires `PROPOSAL_TTL_MINUTES` (30) after it
+was made, like any other; the task shows `expires_at`. A user who returns later asks again in
+the same conversation. Raising the TTL for background work is an open question below.
+
+**Verified** (offline, `make check`): everything in the tables above with a scripted model and
+the in-memory API service; the Level 4.1/4.2 behaviour above against the fake-provider stack; the new SQL on SQLite and on PostgreSQL 16
+(`TestTaskStoreOnBothDatabases` with `BASKD_AGENT_TEST_DATABASE_URL`); the worker thread
+picking up a task; the CLI against a fake transport; `terraform test` for the switch.
+**Needs production to verify:** that Cloud Run keeps the worker running between requests
+with `cpu_idle = false` and one minimum instance; a real takeover after an instance is
+replaced (deploy or crash; SIGTERM gives 10 s, after which the lease runs out and the new
+instance resumes within about two minutes); the cost; and the handout's real-integration
+demonstration and task evaluation with the real model, none of which has been run.
+
+**Remaining limitations.** One worker, one task at a time: a second task waits for the
+first. A worker slower than its lease (a single step longer than 120 s) can overlap a
+takeover for one step; the result write is fenced by the lease, and a duplicate proposal from
+that overlap would supersede the other, so only one can be approved. A *foreground* approval
+interrupted by a crash still leaves its proposal in `executing`; only background approvals
+are reconciled. Open questions: should background proposals live longer than 30 minutes, and
+should a task that ends in `needs_approval` notify the user outside the terminal?
+
+**Gaps with Level 4.1.** The credential is checked when a run starts, not before every call:
+a token revoked while a turn is already running does not stop that turn's remaining reads
+(at most `TASK_TIMEOUT_SECONDS`), because the API service verifies the assertion's signature
+and lifetime but does not look up whether the credential behind its `sid` is still live. The
+model calls of a background turn are counted by the daily token budget but not again by the
+per-minute message limit (the submission was). An operator key's check compares against the
+keys configured on the running instance, so removing a key from `BASKD_AGENT_KEYS` stops its
+queued tasks after the next deploy.
+
 ## Revision history
 
 - 2026-11-04: first version, for the Milestone 2 review (Arda). Issue #39.
@@ -1607,3 +1765,7 @@ branch:
   content checks, token budget, adversarial real-model evaluation and the `note` fix).
 - 2026-12-02: P11 added: how the Level 5 readiness record (docs/READINESS.md) meets Levels
   4.1 and 4.2 in the combined branch.
+- 2026-12-02: P12, background runs (extra credit): jobs table with leases, recovery rules,
+  cancellation, the Cloud Run choice and the Cloud Tasks alternative.
+- 2026-12-02: P12 updated for Levels 4.1 and 4.2: tasks act for their owner through the
+  submitting credential, background approvals go through the recheck, and the token budget.

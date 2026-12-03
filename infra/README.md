@@ -268,6 +268,16 @@ Rotating the password is the same three commands followed by a new revision
 With `agent_database = false` the service falls back to SQLite on the instance (state lost on
 a new instance).
 
+### Background runs (`agent_background`)
+
+`agent_background = true` (needs `agent_database = true`; the plan fails otherwise) turns on
+`/v1/tasks`: it sets `BASKD_AGENT_BACKGROUND=true`, keeps one agent instance running
+(`min_instance_count = 1`) and keeps its CPU allocated between requests (`cpu_idle = false`),
+because the worker that runs tasks polls the database from inside that instance. The
+instance is then billed around the clock instead of per request; check the Cloud Run price
+for 1 vCPU and 1 GiB before enabling it. Turning it off again stops the worker; queued tasks
+stay queued until it is back on. Design and the alternative (Cloud Tasks): DESIGN.md P12.
+
 ## Per-user sign-in and connections (`user_auth`, HW3 Level 4.1)
 
 `auth.tf` creates five empty secrets and a `connections` database with its own user on the

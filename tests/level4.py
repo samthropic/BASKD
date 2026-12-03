@@ -128,6 +128,7 @@ def build_stack(
     script: list[Any] | None = None,
     fake: FakeProviders | None = None,
     crypto: dict[str, str] | None = None,
+    start_worker: bool = False,
     **agent_settings: Any,
 ) -> Stack:
     """Build both services on ``location`` (default: fresh in-memory databases).
@@ -176,6 +177,7 @@ def build_stack(
         store=store,
         accounts=accounts,
         google=OAuthCodeClient(GOOGLE, *GOOGLE_CLIENT, REDIRECT, mount=fake.mount),
+        start_worker=start_worker,
     )
     return Stack(
         fake,

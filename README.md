@@ -90,6 +90,15 @@ uv run prepd ask "Set up a 30-minute retro next Friday at 2pm about launch feedb
 uv run prepd approve <proposal id>     # shows the exact changes first
 ```
 
+Or hand a request off and come back to it (background runs, once enabled on the service):
+
+```bash
+uv run prepd ask --background "Prepare next Friday's retro"   # prints a task id; you can leave
+uv run prepd tasks                    # * marks tasks that need you or finished since you looked
+uv run prepd status <task id> --wait  # progress; waits until it needs you or finishes
+uv run prepd cancel <task id> --task
+```
+
 The deployed agent still writes to the team's shared test accounts (Google Calendar,
 Dropbox, Trello), so every user sees the same calendar. The code for per-user sign-in and
 connections (Level 4.1, next section) is merged but is switched on per deployment, and the
@@ -173,6 +182,11 @@ uv run prepd prep --title ... --start ... --end ... --agenda ...   # no agent, n
 | `POST /v1/auth/logout`, `/logout-all`; `GET`/`DELETE /v1/auth/sessions[/{id}]`; `GET /v1/me` | End this session or all of them; list or revoke sessions; who am I |
 | `POST`/`GET /v1/tokens`, `DELETE /v1/tokens/{id}` | Personal access tokens: named, scoped (`chat`, `approve`), at most 90 days, shown once |
 | `GET /v1/connections`; `POST /v1/connections/{provider}/start`, `/complete`; `PATCH /v1/connections/trello`; `DELETE /v1/connections/{provider}` | The caller's own Google Calendar, Dropbox and Trello connections. Forwarded to the API service, which holds the tokens |
+| `POST /v1/tasks` `{"text", "conversation_id"?}` | Hand a turn off: `202` with a task id, at once. A worker runs it; the user can disconnect. Optional `Idempotency-Key` header: a repeat returns the same task (`prepd ask --background`) |
+| `POST /v1/tasks` `{"approve": {"proposal_id", "payload_hash"}}` | Run an approval in the background; same hash check as the approve route (`prepd approve --background`) |
+| `GET /v1/tasks` | Your recent tasks; `attention: true` marks those that need you or finished since you last read them (`prepd tasks`) |
+| `GET /v1/tasks/{id}` | `status` (`queued`, `running`, `needs_input`, `needs_approval`, `done`, `failed`, `cancelled`), `message`, progress `events`, the live `proposal` and its `expires_at` (`prepd status <id> [--wait]`) |
+| `POST /v1/tasks/{id}/cancel` | Queued: cancelled, nothing ran. Running turn: stops before its next model call or read, and any proposal it made is withdrawn. Running approval: the changes finish and stay. Waiting for approval: the proposal is withdrawn (`prepd cancel <id> --task`) |
 
 Every route but `/health` and the two sign-in routes needs `Authorization: Bearer
 <credential>`: a session from `prepd login`, a personal access token, or an operator key from
@@ -186,7 +200,12 @@ stored proposal no longer passes the checks below; it becomes `invalid` and neve
 `rate_limited` (429 with `Retry-After`), `token_budget_exceeded` (429: today's model allowance
 for the account is used; approvals and `prepd prep` still work), `oauth_state_mismatch` and
 `signin_failed` (400), `model_unavailable`, `agent_disabled`, `writes_disabled`,
-`calendar_check_failed` and `signin_not_configured` (503).
+`calendar_check_failed` and `signin_not_configured` (503). Background runs (`/v1/tasks`,
+[DESIGN.md P12](DESIGN.md#p12-run-in-the-background-extra-credit)) take the same credentials
+and scopes, act only for the account that submitted them, and add `conversation_busy` and
+`idempotency_key_reused` (409), `too_many_tasks` (429) and `background_disabled` (503); a task
+that fails says why in `result.code` (`stopped`, `interrupted`, `outcome_uncertain`,
+`model_unavailable`, `token_budget_exceeded`, `credential_revoked`, ...).
 
 **What the agent will and will not do** (Level 4.2; design: [DESIGN.md P10](DESIGN.md#p10-containing-the-agent)).
 Prepd reads your calendar, proposes meeting prep, and asks when a request is unclear; it
@@ -212,7 +231,11 @@ Run: call the private API with an identity token), `DB_PATH`, `DATABASE_URL` (a
 `TOKEN_MAX_DAYS` (90), `LOGIN_RATE_PER_MINUTE` (10, per client address),
 `REQUEST_RATE_PER_MINUTE` (120, per account), `MESSAGE_RATE_PER_MINUTE` (20, per account, the
 routes that call the model), `MAX_BODY_BYTES` (32768), `TRUST_FORWARDED_FOR` (only behind a
-proxy that appends the client address). Without
+proxy that appends the client address). Background runs: `BACKGROUND` (accept `/v1/tasks`
+and run the worker; off by default), `TASK_TIMEOUT_SECONDS` (240, a background turn's
+wall-clock limit), `TASK_LEASE_SECONDS` (120), `TASK_MAX_ATTEMPTS` (2, takeovers before a
+task that stored nothing fails), `MAX_ACTIVE_TASKS` (3 per account), `TASK_POLL_SECONDS` (2).
+Without
 `uv sync` activating the environment, run the CLI as `uv run prepd ...`.
 
 **Security events.** Both services write one JSON line per security decision on the

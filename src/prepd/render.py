@@ -226,6 +226,64 @@ def outcome_lines(proposal: JsonObject) -> list[str]:
     return lines
 
 
+def handed_off(task: JsonObject) -> list[str]:
+    """What the user sees right after handing a task off."""
+    tid = task.get("id")
+    return [
+        f"Handed off: task {tid} ({task.get('status')}), conversation "
+        f"{task.get('conversation_id')}.",
+        "You can close this terminal; the task keeps running on the agent service.",
+        f"Check on it: prepd status {tid}   (add --wait to wait here)   List: prepd tasks",
+        f"Cancel it:   prepd cancel {tid} --task",
+    ]
+
+
+def task_lines(task: JsonObject) -> list[str]:
+    """One task: status, progress, any proposal or outcome, and what to do next."""
+    tid, status = task.get("id"), task.get("status")
+    lines = [f"Task {tid} ({task.get('kind')}): {status}"]
+    message = str(task.get("message") or "")
+    if message:
+        lines.append(message)
+    for event in task.get("events") or []:
+        at = str(event.get("at", ""))[11:19]
+        lines.append(f"  {at}  {event.get('kind')}: {event.get('detail', '')}")
+    proposal = task.get("proposal")
+    if isinstance(proposal, dict):
+        lines += proposal_lines(proposal)
+        if task.get("kind") == "approve" or proposal.get("outcome"):
+            lines += outcome_lines(proposal)
+        if status == "needs_approval" and proposal.get("status") == "pending":
+            lines.append(f"  valid until {proposal.get('expires_at')}")
+            pid = proposal.get("id")
+            lines.append(f"Approve: prepd approve {pid}   Reject: prepd reject {pid}")
+    if status in ("queued", "running"):
+        lines.append(f"Check again: prepd status {tid} --wait   Cancel: prepd cancel {tid} --task")
+    if status == "needs_input":
+        lines.append(
+            f'Reply with: prepd ask "..." --conversation {task.get("conversation_id")} --background'
+        )
+    return lines
+
+
+def task_list(tasks: Sequence[JsonObject]) -> list[str]:
+    """Your recent tasks, newest first; ``*`` marks the ones that need you or just finished."""
+    if not tasks:
+        return ['No background tasks. Start one with: prepd ask --background "..."']
+    lines = []
+    for task in tasks:
+        mark = "*" if task.get("attention") else " "
+        when = str(task.get("created_at", ""))[:16].replace("T", " ")
+        first = (str(task.get("message") or "").splitlines() or [""])[0]
+        lines.append(
+            f"{mark} {task.get('id')}  {task.get('status', ''):<14} {task.get('kind', ''):<7} "
+            f"{when}  {first[:60]}"
+        )
+    if any(task.get("attention") for task in tasks):
+        lines.append("* needs you or finished since you last looked: prepd status <id>")
+    return lines
+
+
 AGENT_HINTS = {
     "unauthorized": (
         "run `prepd login` (or check PREPD_KEY / --key): the agent service did not accept "
@@ -255,6 +313,10 @@ AGENT_HINTS = {
     "calendar_check_failed": "could not check the calendar for a duplicate; retry in a minute.",
     "model_unavailable": "the language model is unavailable; retry in a minute.",
     "limit_reached": "the agent hit its step or time limit; ask again with a narrower request.",
+    "background_disabled": "this agent service does not run background tasks; drop --background.",
+    "too_many_tasks": "wait for one of your tasks to finish (prepd tasks), or cancel one.",
+    "conversation_busy": "a background turn is still running here: prepd tasks, then try again.",
+    "idempotency_key_reused": "that key was used for another request; use a new one.",
 }
 
 

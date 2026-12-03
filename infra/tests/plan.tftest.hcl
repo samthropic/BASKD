@@ -593,3 +593,67 @@ run "agent_error_alert_pages_on_user_visible_5xx" {
     error_message = "The dashboard shows the agent service and its database."
   }
 }
+
+run "agent_background_keeps_one_instance_with_cpu" {
+  command = plan
+
+  variables {
+    image            = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_image      = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_database   = true
+    agent_background = true
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_service.agent[0].template[0].scaling[0].min_instance_count == 1 && google_cloud_run_v2_service.agent[0].template[0].scaling[0].max_instance_count == 1
+    error_message = "The worker lives in the one instance; it must always be up."
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_service.agent[0].template[0].containers[0].resources[0].cpu_idle == false
+    error_message = "The worker runs between requests; CPU must stay allocated."
+  }
+
+  assert {
+    condition = contains(
+      [for e in google_cloud_run_v2_service.agent[0].template[0].containers[0].env : e.value if e.name == "BASKD_AGENT_BACKGROUND"],
+      "true",
+    )
+    error_message = "The app must be told to start its worker."
+  }
+}
+
+run "agent_without_background_scales_to_zero" {
+  command = plan
+
+  variables {
+    image          = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_image    = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_database = true
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_service.agent[0].template[0].scaling[0].min_instance_count == 0 && google_cloud_run_v2_service.agent[0].template[0].containers[0].resources[0].cpu_idle
+    error_message = "Without background runs nothing should be billed while idle."
+  }
+
+  assert {
+    condition = contains(
+      [for e in google_cloud_run_v2_service.agent[0].template[0].containers[0].env : e.value if e.name == "BASKD_AGENT_BACKGROUND"],
+      "false",
+    )
+    error_message = "No worker without background runs."
+  }
+}
+
+run "agent_background_refuses_sqlite_on_the_instance" {
+  command = plan
+
+  variables {
+    image            = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_image      = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_background = true
+  }
+
+  expect_failures = [google_cloud_run_v2_service.agent]
+}

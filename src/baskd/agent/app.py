@@ -16,6 +16,8 @@ Routes::
     POST /v1/proposals/{id}/approve {payload_hash} -> 200 Proposal (with outcome)
     POST /v1/proposals/{id}/reject               -> 200 Proposal
     POST /v1/conversations/{id}/cancel           -> 200 {conversation_id, cancelled_proposals}
+    POST /v1/tasks, GET /v1/tasks[/{id}], POST /v1/tasks/{id}/cancel  (background runs,
+                                                  :mod:`baskd.agent.task_api`)
 
 Errors use the API service's envelope: ``{"error": {"code", "message", "retryable"}}``.
 """
@@ -38,6 +40,7 @@ from baskd.agent.auth_routes import AgentAuth
 from baskd.agent.loop import CANCELLED_MESSAGE, Agent, Limits, TokenBudgetExceeded
 from baskd.agent.model import DEFAULT_MODEL, ClaudeModel, Model, ModelUnavailable
 from baskd.agent.store import Proposal, Store
+from baskd.agent.task_api import add_background_runs
 from baskd.identity import AssertionSigner
 from baskd.oauth_client import GOOGLE, OAuthCodeClient
 
@@ -72,6 +75,16 @@ class AgentSettings(BaseSettings):
     #: Operator switch: when true, approvals are refused (503 writes_disabled) and nothing is
     #: written to any provider. Pending proposals stay pending and can be approved later.
     disable_writes: bool = False
+    #: Background runs (``/v1/tasks``) and the worker thread that runs them. Needs a
+    #: database that outlives the instance and CPU between requests (see DESIGN.md P12).
+    background: bool = False
+    #: A background turn is not bound by an HTTP request, so it may run longer.
+    task_timeout_seconds: float = Field(default=240.0, gt=0, le=1800)
+    #: How long a worker's claim lasts without renewal; it renews before every step.
+    task_lease_seconds: int = Field(default=120, ge=10, le=3600)
+    task_max_attempts: int = Field(default=2, ge=1, le=5)
+    max_active_tasks: int = Field(default=3, ge=1, le=50)
+    task_poll_seconds: float = Field(default=2.0, gt=0, le=60)
 
     #: Level 4. PEM private key (EC P-256) that signs the user assertion sent to the API
     #: service (``python -m baskd.identity <dir>`` makes a pair). A secret.
@@ -168,6 +181,7 @@ def create_agent_app(
     store: Store | None = None,
     accounts: AccountStore | None = None,
     google: OAuthCodeClient | None = None,
+    start_worker: bool = True,
 ) -> FastAPI:
     settings = settings if settings is not None else AgentSettings()
     keys = settings.key_hashes()
@@ -306,6 +320,29 @@ def create_agent_app(
 
     app.state.store = store
     app.state.accounts = accounts
+    app.state.worker = add_background_runs(
+        app,
+        auth,
+        store=store,
+        api=api,
+        model=model,
+        limits=Limits(
+            settings.max_model_calls,
+            settings.max_tool_calls,
+            settings.task_timeout_seconds,
+            daily_tokens=settings.daily_token_budget,
+        ),
+        timezone=settings.timezone,
+        ttl=ttl,
+        enabled=settings.background,
+        agent_disabled=settings.disable_agent,
+        writes_disabled=settings.disable_writes,
+        lease=timedelta(seconds=settings.task_lease_seconds),
+        max_attempts=settings.task_max_attempts,
+        max_active=settings.max_active_tasks,
+        poll_seconds=settings.task_poll_seconds,
+        start_worker=start_worker,
+    )
     return app
 
 
