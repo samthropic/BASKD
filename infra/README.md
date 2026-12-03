@@ -248,22 +248,44 @@ terraform plan -var-file=staging.tfvars -out=tfplan && terraform apply tfplan
 
 The Prepd agent keeps conversations, pending proposals and run records in a small Cloud SQL
 PostgreSQL instance (`baskd-agent`, `db-f1-micro`, about $9/month), so they survive restarts
-and scale-to-zero. Terraform creates the instance, the `prepd` database and user, and an empty
-secret; the password never passes through Terraform. Once, after the first apply that creates
-them:
+and scale-to-zero. Terraform creates the instance, the `prepd` database and an empty secret,
+and tracks the `prepd` user, but the password never passes through Terraform. Cloud SQL refuses
+to create a PostgreSQL user without a password, so the first setup creates the user with
+gcloud and then hands it to Terraform:
 
 ```bash
-CONN=$(terraform output -raw agent_database_connection_name)
+# 1. Everything except the user (the user resource would fail without a password).
+terraform apply -var-file=prod.tfvars \
+  -target=google_sql_database.agent -target=google_secret_manager_secret_iam_member.agent_reads_database_url \
+  -target=google_project_iam_member.agent_sql_client
+# 2. The user, with a generated password that goes only into the secret.
+CONN=$(gcloud sql instances describe baskd-agent --format='value(connectionName)')
 PW=$(openssl rand -hex 24)
-gcloud sql users set-password prepd --instance=baskd-agent --password="$PW"
+gcloud sql users create prepd --instance=baskd-agent --password="$PW"
 printf 'postgresql://prepd:%s@/prepd?host=/cloudsql/%s' "$PW" "$CONN" \
   | gcloud secrets versions add baskd-agent-database-url --data-file=-
 unset PW
+# 3. Terraform takes over the existing user (it ignores the password from then on).
+terraform import -var-file=prod.tfvars 'google_sql_user.agent[0]' "baskd-calendar/baskd-agent/prepd"
 ```
 
-Then set `agent_database = true` in `prod.tfvars` and apply. The service mounts the Cloud SQL
+Then set `agent_database = true` in `prod.tfvars` and apply. **The agent image must include
+the Postgres store** (any build from `main` at or after #95, commit `c2d3937`): an older image
+ignores `BASKD_AGENT_DATABASE_URL` and silently stays on SQLite. The deploy workflow updates
+only the API image, so build the agent image and pin its digest in `agent_image` yourself:
+
+```bash
+docker buildx build --platform linux/amd64 --provenance=false \
+  --build-arg BASKD_COMMIT=$(git rev-parse HEAD) \
+  -t us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd:agent-$(git rev-parse --short HEAD) --push .
+```
+
+Check it after the apply: create a proposal (`prepd ask ...`), force a new revision
+(`gcloud run services update baskd-agent --region us-east1 --update-labels=check=1`), and read
+the proposal back; it must still be `pending`. Remove the label with the next apply. The service mounts the Cloud SQL
 socket at `/cloudsql` and reads the URL from the secret; the tables are created on start.
-Rotating the password is the same three commands followed by a new revision
+Rotating the password: `gcloud sql users set-password prepd ...` with a new value, the
+`gcloud secrets versions add` line, then a new revision
 (`gcloud run services update baskd-agent --region us-east1` picks up the `latest` version).
 With `agent_database = false` the service falls back to SQLite on the instance (state lost on
 a new instance).

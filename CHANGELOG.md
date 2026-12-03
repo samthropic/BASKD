@@ -6,6 +6,12 @@ Release notes on GitHub are built from the matching section here.
 
 ## [Unreleased]
 
+### Fixed
+- `infra/README.md` "Agent database": the first setup now creates the `prepd` user with gcloud
+  and imports it (Terraform's create failed: Cloud SQL needs a password for PostgreSQL users),
+  and says the agent image must be rebuilt from `main` at or after #95. Both problems came up in
+  the Dec 2 prod rollout.
+
 ### Changed
 - The agent service keeps its state (conversations, pending proposals, run records) in
   PostgreSQL when `BASKD_AGENT_DATABASE_URL` is set; deployed, that is a Cloud SQL instance, so

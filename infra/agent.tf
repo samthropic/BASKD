@@ -53,8 +53,9 @@ locals {
 
 # The agent's state (conversations, pending proposals, run records) lives in Cloud SQL so it
 # survives restarts and scale-to-zero. Created with the agent service; the service uses it once
-# `agent_database` is true. The password never passes through Terraform: it is set with
-# `gcloud sql users set-password` and stored, inside the connection URL, in the secret below
+# `agent_database` is true. The password never passes through Terraform: the user is created
+# with `gcloud sql users create` (Cloud SQL refuses a PostgreSQL user without a password),
+# imported, and the password is stored, inside the connection URL, in the secret below
 # (infra/README.md "Agent database").
 resource "google_project_service" "sqladmin" {
   service            = "sqladmin.googleapis.com"
@@ -106,7 +107,8 @@ resource "google_sql_user" "agent" {
   name     = "prepd"
   instance = google_sql_database_instance.agent[0].name
 
-  # Set out of band (README); Terraform must not reset or store it.
+  # Created with gcloud and imported (README): creating it here fails without a password, and
+  # Terraform must not reset or store one.
   lifecycle {
     ignore_changes = [password]
   }
