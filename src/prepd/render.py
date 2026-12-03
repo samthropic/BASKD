@@ -227,7 +227,24 @@ def outcome_lines(proposal: JsonObject) -> list[str]:
 
 
 AGENT_HINTS = {
-    "unauthorized": "check PREPD_KEY (or --key): the agent service did not accept it.",
+    "unauthorized": (
+        "run `prepd login` (or check PREPD_KEY / --key): the agent service did not accept "
+        "your credential."
+    ),
+    "provider_not_connected": "connect the provider named above, then run this again.",
+    "provider_reconnect_required": "reconnect the provider named above, then run this again.",
+    "session_required": "run `prepd login`; an access token cannot manage the account.",
+    "insufficient_scope": "use a token with that scope, or sign in with `prepd login`.",
+    "rate_limited": "wait the time given above, then try again.",
+    "oauth_state_mismatch": "start again: the browser step did not match this request.",
+    "oauth_exchange_failed": "start again; authorization codes work once and expire quickly.",
+    "scope_not_granted": "connect again and leave the requested permission ticked.",
+    "invalid_provider_token": "copy the whole token from the provider page and try again.",
+    "invalid_list": "run `prepd connect trello` again and pick a list from the ones shown.",
+    "not_invited": "ask the team to add your Google account to the invite list.",
+    "signin_not_configured": "sign-in is not set up on this deployment; ask the team.",
+    "connections_unavailable": "this deployment cannot connect that provider; ask the team.",
+    "payload_too_large": "send a shorter request.",
     "not_found": "check the id; it does not exist or belongs to another user.",
     "proposal_changed": (
         "the proposal changed since you looked; run prepd approve again to see the new version."
@@ -247,3 +264,30 @@ def agent_error(status: int, body: JsonObject) -> list[str]:
     message = str(error.get("message", f"The agent service answered with status {status}"))
     hint = AGENT_HINTS.get(code, "try again later; if it keeps failing, tell the team.")
     return [f"✗ {message} ({code})", f"NEXT STEP: {hint}"]
+
+
+STATUS_MARK = {"connected": "✓", "needs_attention": "!", "not_connected": "·"}
+PROVIDER_LABEL = {"google": "Google Calendar", "dropbox": "Dropbox", "trello": "Trello"}
+
+
+def connection_lines(items: Sequence[JsonObject]) -> list[str]:
+    """One line per provider: whether it is connected, as which external account, and what to do."""
+    lines = []
+    for item in items:
+        provider = str(item.get("provider"))
+        status = str(item.get("status"))
+        label = PROVIDER_LABEL.get(provider, provider)
+        line = f"{STATUS_MARK.get(status, '?')} {label:<16} {status.replace('_', ' ')}"
+        if item.get("account"):
+            line += f" as {item['account']}"
+        settings = item.get("settings")
+        if isinstance(settings, dict) and settings.get("list_name"):
+            line += f" (list: {settings['list_name']})"
+        lines.append(line)
+        if status == "needs_attention":
+            lines.append(f"    {item.get('detail') or 'needs attention'}: prepd connect {provider}")
+        elif status == "not_connected" and item.get("available", True):
+            lines.append(f"    prepd connect {provider}")
+        elif status == "not_connected":
+            lines.append("    not available on this deployment")
+    return lines

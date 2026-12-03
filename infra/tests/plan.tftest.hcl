@@ -416,3 +416,126 @@ run "agent_uses_cloud_sql_when_enabled" {
     error_message = "Users' pending work must not be deleted by a routine apply."
   }
 }
+
+run "without_user_auth_nothing_about_the_services_changes" {
+  command = plan
+
+  variables {
+    image            = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_image      = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    workflow_storage = "team3"
+  }
+
+  assert {
+    condition = length([
+      for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name
+      if contains(["BASKD_AUTH_MODE", "BASKD_TOKEN_ENCRYPTION_KEYS", "BASKD_DATABASE_URL"], e.name)
+    ]) == 0
+    error_message = "Shared-account mode must stay the default until user_auth is set."
+  }
+
+  assert {
+    condition = contains(
+      [for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name],
+      "DROPBOX_REFRESH_TOKEN",
+    )
+    error_message = "Without user_auth the shared Dropbox account is still configured."
+  }
+
+  assert {
+    condition = !contains(
+      [for e in google_cloud_run_v2_service.agent[0].template[0].containers[0].env : e.name],
+      "BASKD_AGENT_ASSERTION_PRIVATE_KEY",
+    )
+    error_message = "The agent must not reference an empty secret before user_auth is set."
+  }
+}
+
+run "user_auth_gives_each_service_only_its_own_secrets" {
+  command = plan
+
+  variables {
+    image                  = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_image            = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_database         = true
+    user_auth              = true
+    assertion_public_key   = "-----BEGIN PUBLIC KEY-----\nMFkw\n-----END PUBLIC KEY-----"
+    google_oauth_client_id = "1234.apps.googleusercontent.com"
+    dropbox_app_key        = "dbx-key"
+    trello_api_key         = "trello-key"
+    workflow_storage       = "team3"
+    workflow_issues        = "team4"
+    trello_list_id         = "0123456789abcdef01234567"
+  }
+
+  assert {
+    condition = contains(
+      [for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : "${e.name}=${coalesce(e.value, "secret")}"],
+      "BASKD_AUTH_MODE=user",
+    )
+    error_message = "user_auth must put the API in user mode."
+  }
+
+  assert {
+    condition = length(setintersection(
+      toset([for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name]),
+      toset(["DROPBOX_REFRESH_TOKEN", "DROPBOX_APP_SECRET", "TRELLO_TOKEN", "TRELLO_LIST_ID", "BASKD_AGENT_ASSERTION_PRIVATE_KEY"]),
+    )) == 0
+    error_message = "In user mode the API must get neither the shared accounts' credentials nor the signing key."
+  }
+
+  assert {
+    condition = length(setsubtract(
+      toset(["BASKD_TOKEN_ENCRYPTION_KEYS", "BASKD_GOOGLE_OAUTH_CLIENT_SECRET", "BASKD_DROPBOX_APP_SECRET", "BASKD_DATABASE_URL", "BASKD_ASSERTION_PUBLIC_KEY"]),
+      toset([for e in google_cloud_run_v2_service.api[0].template[0].containers[0].env : e.name]),
+    )) == 0
+    error_message = "The API needs the token key, its OAuth client secrets, its database and the public key."
+  }
+
+  assert {
+    condition = length(setintersection(
+      toset([for e in google_cloud_run_v2_service.agent[0].template[0].containers[0].env : e.name]),
+      toset(["BASKD_TOKEN_ENCRYPTION_KEYS", "BASKD_DROPBOX_APP_SECRET", "BASKD_DATABASE_URL"]),
+    )) == 0
+    error_message = "The agent service must never be able to decrypt or read provider tokens."
+  }
+
+  assert {
+    condition = length(setsubtract(
+      toset(["BASKD_AGENT_ASSERTION_PRIVATE_KEY", "BASKD_AGENT_GOOGLE_CLIENT_SECRET", "BASKD_AGENT_GOOGLE_CLIENT_ID", "BASKD_AGENT_TRUST_FORWARDED_FOR"]),
+      toset([for e in google_cloud_run_v2_service.agent[0].template[0].containers[0].env : e.name]),
+    )) == 0
+    error_message = "The agent signs assertions and runs Google sign-in."
+  }
+
+  assert {
+    condition     = toset(keys(google_secret_manager_secret_iam_member.auth_readers)) == toset(["assertion-private-key/agent", "google-oauth-client-secret/agent", "google-oauth-client-secret/api", "token-encryption-keys/api", "dropbox-app-secret/api", "connections-database-url/api"])
+    error_message = "Secret access must be exactly: signing key to the agent; token key, Dropbox secret and connection database to the API; Google client secret to both."
+  }
+
+  assert {
+    condition     = google_sql_user.connections[0].name != google_sql_user.agent[0].name && google_sql_database.connections[0].name != google_sql_database.agent[0].name
+    error_message = "Connections live in their own database with their own database user."
+  }
+}
+
+run "a_non_loopback_redirect_is_rejected" {
+  command = plan
+
+  variables {
+    oauth_redirect_uri = "https://example.com/callback"
+  }
+
+  expect_failures = [var.oauth_redirect_uri]
+}
+
+run "user_auth_without_its_prerequisites_is_reported" {
+  command = plan
+
+  variables {
+    image     = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    user_auth = true
+  }
+
+  expect_failures = [check.user_auth_is_complete]
+}

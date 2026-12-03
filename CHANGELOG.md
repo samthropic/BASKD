@@ -6,7 +6,45 @@ Release notes on GitHub are built from the matching section here.
 
 ## [Unreleased]
 
+### Added (HW3 Level 4.1: secure the service)
+- **Accounts and sign-in.** `prepd login` signs in with Google (OpenID Connect, authorization
+  code + PKCE through the system browser and a loopback redirect). Each sign-in maps to a
+  stable account id by Google's subject, never by email. Sessions are opaque, stored hashed,
+  expire (30 days, 14 idle) and are revoked on the server by `prepd logout` /
+  `prepd logout --all`. The client keeps the session in the OS credential store.
+- **Personal access tokens.** `prepd token create|list|revoke`: named, scoped (`chat`,
+  `approve`), expiring, shown once, stored hashed. The existing `BASKD_AGENT_KEYS` entries keep
+  working as operator-issued keys.
+- **Identity across services.** The agent service signs a 60-second ES256 user assertion for
+  every call; in `BASKD_AUTH_MODE=user` the API service verifies it and acts only for that
+  account. A user id in a body or header is never used.
+- **Per-user provider connections.** `prepd connect google|dropbox|trello`, `prepd
+  connections`, `prepd disconnect`: OAuth authorization code + PKCE for Google Calendar and
+  Dropbox, Trello's token flow, `state` bound to the account and session, tokens encrypted at
+  rest (Fernet), refresh with replacement tokens saved, status `connected` /
+  `needs_attention`, revoke on disconnect. New API routes under `/connections`.
+- **No fallback to the shared account.** In `user` mode a user without a connection gets
+  `409 provider_not_connected` (or `provider_reconnect_required`) with the command to run.
+- Rate limits (sign-in per client address; requests and model calls per account), request
+  size limits on both services (`413 payload_too_large`), and a `baskd.security` event log
+  (actor, action, outcome; no secrets).
+- Terraform (`infra/auth.tf`, off by default with `user_auth = false`): the secrets for the
+  assertion key, token-encryption key and OAuth client secrets, readable only by the service
+  that needs each, and a separate database and database user for connections.
+- Dependencies: `authlib` (OAuth client), `joserfc` (JWT signing and ID-token verification),
+  `cryptography` (Fernet; already installed transitively), `keyring` (OS credential store),
+  `requests` (Authlib's HTTP client; already installed transitively).
+
 ### Changed
+- `team-4-issue-tracker-trello` moves from v1.0.0 to v1.1.0, which accepts a per-user key,
+  token and list instead of reading the environment. Shared mode behaves as before.
+- New API error codes, all only reachable in `user` mode or on `/connections`: `unauthorized`
+  (401), `provider_not_connected` and `provider_reconnect_required` (409), `session_required`
+  (403), the connect-flow codes (400), `connections_unavailable` (501), and
+  `payload_too_large` (413) for bodies above 64 KiB. No existing code or status changed, and
+  shared mode stays the default.
+- `prepd` without `PREPD_KEY` now uses the saved session and says "run `prepd login`" when
+  there is none.
 - The agent service keeps its state (conversations, pending proposals, run records) in
   PostgreSQL when `BASKD_AGENT_DATABASE_URL` is set; deployed, that is a Cloud SQL instance, so
   pending proposals survive restarts and scale-to-zero. SQLite stays the default for local runs

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from prepd import render, transport
+from prepd.auth import FileCredentials
 from prepd.cli import main
 
 API = "http://api.test"
@@ -110,6 +111,7 @@ def run(
         stdin=io.StringIO(stdin),
         stdout=out,
         stderr=err,
+        credentials=FileCredentials(Path("/nonexistent/prepd/credentials.json")),
     )
     return code, out.getvalue(), err.getvalue()
 
@@ -283,7 +285,7 @@ class TestAsk:
     def test_missing_key_is_a_usage_error(self) -> None:
         code, _, err = run(["ask", "hi"], FakeTransport([]), env={})
         assert code == 2
-        assert "export PREPD_KEY=" in err
+        assert "prepd login" in err and "PREPD_KEY" in err
 
     def test_conversation_create_error(self) -> None:
         body = {"error": {"code": "unauthorized", "message": "Bad key", "retryable": False}}

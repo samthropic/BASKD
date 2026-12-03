@@ -87,3 +87,75 @@ class ProviderError(CalendarError):
 
     code = "provider_error"
     category = "provider_failure"
+
+
+# -- Level 4: callers, and each user's own provider connections ---------------------------
+
+
+class CallerNotAuthenticated(CalendarError):
+    """The request carries no valid user assertion from the agent service."""
+
+    code = "unauthorized"
+    category = "access_denied"
+
+    def __init__(self) -> None:
+        super().__init__("A valid user assertion is required")
+
+
+class SessionRequired(CalendarError):
+    """Managing connections needs a signed-in session; an access token is not enough."""
+
+    code = "session_required"
+    category = "access_denied"
+
+    def __init__(self) -> None:
+        super().__init__("Sign in with `prepd login` to manage provider connections")
+
+
+class ProviderNotConnected(CalendarError):
+    """The acting user has not connected this provider. Nothing else is used instead."""
+
+    code = "provider_not_connected"
+    category = "access_denied"
+
+    def __init__(self, providers: list[str]) -> None:
+        names = ", ".join(providers)
+        hint = " and ".join(f"`prepd connect {name}`" for name in providers)
+        super().__init__(f"Not connected: {names}. Run {hint}, then try again")
+        self.providers = providers
+
+
+class ProviderReconnectRequired(CalendarError):
+    """The user's stored access to this provider no longer works (expired or revoked)."""
+
+    code = "provider_reconnect_required"
+    category = "access_denied"
+
+    def __init__(self, provider: str, detail: str = "") -> None:
+        reason = detail or "its access expired or was revoked"
+        super().__init__(
+            f"The {provider} connection needs attention: {reason}. "
+            f"Run `prepd connect {provider}`, then try again"
+        )
+        self.provider = provider
+
+
+class ConnectFlowRejected(CalendarError):
+    """A connect request was refused: wrong or reused ``state``, a refused code, a bad token.
+
+    ``code`` says which (``oauth_state_mismatch``, ``oauth_exchange_failed``,
+    ``scope_not_granted``, ``invalid_provider_token``, ``invalid_list``). Nothing is stored.
+    """
+
+    category = "invalid_input"
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class ConnectionsUnavailable(CalendarError):
+    """This deployment cannot connect that provider (no OAuth client, or shared-account mode)."""
+
+    code = "connections_unavailable"
+    category = "internal"

@@ -1074,7 +1074,7 @@ operation, which the user calls, not the model.
 | An operator needs to stop writes | `BASKD_AGENT_DISABLE_WRITES=true`: approvals return `503 writes_disabled`, proposals stay pending; `BASKD_AGENT_DISABLE_AGENT=true` stops new model turns | Turn the switch off | `test_writes_switch_blocks_approval_and_keeps_the_proposal`, `test_no_model_and_disabled_agent_are_503` |
 | An approved run fails partway | The failed step and what already exists | Resume: the agent is told the `event_id` and proposes again with it; no duplicates | `test_failed_step_keeps_completed_steps_and_tells_the_model`; an unreachable API is marked `uncertain` (`test_unreachable_api_is_uncertain`) |
 | A new Cloud Run instance starts | Pending proposals are gone; executed ones remain in the providers | Ask again | Known limitation (`test_state_survives_restart` covers a process restart) |
-| Shared provider accounts | Users can see each other's meetings in those accounts | Stated on the getting-started page; per-user Trello next | Known limitation (Level 4) |
+| Shared provider accounts | Users can see each other's meetings in those accounts | `BASKD_AUTH_MODE=user`: each user connects their own accounts and nothing shared is loaded (P9) | Implemented and tested offline; the deployed service stays shared until the setup in `docs/HUMAN_STEPS.md` §9 is done |
 
 ## P5. Threat model
 
@@ -1167,9 +1167,9 @@ against the deployed service and the real providers, and S3 by a teammate, are s
 
 The product's open questions, with owners and dates, are in the
 [brief](docs/product/BRIEF.md#8-open-questions). Two are design questions:
-1. Should the API service check the end user too, not only the agent service's identity?
-   Today the API trusts the agent service for which user a request is for (Level 4 asks the
-   API to validate that authority).
+1. ~~Should the API service check the end user too, not only the agent service's
+   identity?~~ Answered in P9: in `user` mode the API verifies a signed user assertion on
+   every request and acts only for that account.
 2. Should each proposal carry an idempotency key, so a run that fails before the event exists
    is safe to repeat without `event_id`?
 
@@ -1183,6 +1183,230 @@ The product's open questions, with owners and dates, are in the
 | Bryant | `DISABLE_AGENT` does not stop approvals | Kept on purpose (a user can still finish what they reviewed), but a separate switch was missing | Added `DISABLE_WRITES` |
 | Bryant | DISCOVERY.md said a failed run resumes without a new proposal | The code proposes again, which keeps "changed proposals need new approval" | DISCOVERY.md corrected |
 | Bryant (P7) | If the API times out before we get an event id, how does a user retry safely? Would an idempotency key per proposal fix it? | Today: the reconcile check by title and time. An idempotency key needs API support | Open question 2 stays; noted in DISCOVERY.md |
+
+## P9. Level 4.1: Secure the service
+
+P1 to P8 describe Prepd with access keys handed out by the team and one shared developer
+account per vertical. This section replaces both. It is implemented and tested offline
+against fake provider endpoints (`tests/unit/test_level4_security.py`); it has **not** run
+against the real Google, Dropbox or Trello, and the deployed services stay in shared-account
+mode until a person does the setup in [`docs/HUMAN_STEPS.md` §9](docs/HUMAN_STEPS.md).
+
+### P9.1 The model: three separate things
+
+| Concept | What it is here | Created by | Ended by |
+| --- | --- | --- | --- |
+| **Account** | A person in Prepd: `acct_<uuid>`. Conversations, proposals, run records and connections are filed under it | First sign-in with a Google identity (`issuer` + `sub`) | An operator (no self-service delete yet) |
+| **Session / token** | What authenticates a request: an opaque session (`prepd_s_...`) from sign-in, or a personal access token (`prepd_pat_...`). Stored as SHA-256 only | `prepd login`; `prepd token create` | `prepd logout [--all]`, `prepd token revoke`, expiry (session: 30 days, 14 idle; token: at most 90 days), or disabling the account |
+| **Provider connection** | Prepd's permission to act in one external account: encrypted access and refresh tokens, scopes, the external account's id and label, expiry, status | `prepd connect <provider>` | `prepd disconnect <provider>` (delete, then revoke at the provider), or the provider revoking it |
+
+Signing in with Google gives Prepd an identity, not a calendar: sign-in asks for `openid
+email`, and the calendar is a second, separate grant (`calendar.events` only). Signing out
+ends a session and leaves connections alone. Disconnecting removes one connection and leaves
+the account, its sessions and the other connections alone. An account is found by Google's
+stable subject, never by email, so two Google accounts that report the same address are two
+Prepd accounts (`test_same_google_subject_is_the_same_account_and_same_email_is_not`).
+
+```mermaid
+flowchart LR
+    CLI["prepd CLI<br/>session token in the OS credential store<br/>loopback listener for browser redirects"]
+    Agent["Agent service (public)<br/>accounts · sessions · tokens · rate limits<br/>conversations · proposals<br/>holds: assertion PRIVATE key,<br/>Google client secret (sign-in)"]
+    Api["API service (private)<br/>verifies the assertion · connections ·<br/>refresh · per-user providers<br/>holds: assertion PUBLIC key, token-encryption key,<br/>Google + Dropbox client secrets"]
+    ADB[("prepd database<br/>accounts, identities,<br/>session + token hashes,<br/>conversations, proposals")]
+    CDB[("connections database<br/>encrypted provider tokens,<br/>pending connect flows")]
+    CLI -->|"Bearer session or token"| Agent
+    Agent --> ADB
+    Agent -->|"Cloud Run identity token (which service)<br/>+ X-Prepd-User-Assertion (which user, 60 s)"| Api
+    Api --> CDB
+    Api -->|"the user's own token"| P[("Google Calendar · Dropbox · Trello")]
+    Agent -->|"text only: never a credential"| LLM[("Language model")]
+```
+
+### P9.2 One request, traced
+
+"Approve proposal 4f2a" from Alice's terminal, in `user` mode:
+
+1. **Client.** `prepd approve` reads the session token from the OS credential store and
+   sends `Authorization: Bearer prepd_s_...` over HTTPS. *Secret here: the session token.*
+2. **Agent service: who is calling.** `Authenticator` hashes the token, finds the session,
+   and refuses it if it is revoked, expired, idle too long or its account is disabled
+   (`401`). The result is a `Principal`: account id, credential id, kind. The request is
+   counted against that account's rate limit. *Identity is established here, from the
+   credential and nothing else.*
+3. **Agent service: may they do this.** The route needs the `approve` scope (a session has
+   it; a `chat`-only token gets `403 insufficient_scope`). The proposal is loaded with
+   `WHERE id = ? AND user_id = ?`, so another account's id is `404`. Then the P2 checks:
+   pending, not expired, hash matches. *Permission and consent are checked here; neither is
+   implied by being signed in.*
+4. **Agent to API: carrying the user.** The agent signs a JWT (ES256, 60 seconds: `sub` the
+   account, `sid` the credential id, `amr` its kind, `aud` the API) and sends it as
+   `X-Prepd-User-Assertion`, next to the Cloud Run identity token that proves which
+   *service* is calling. *Secret here: the assertion private key, which only the agent has.*
+5. **API service: who is this for.** `acting_user` verifies signature, issuer, audience,
+   expiry and lifetime with the public key. No body field, query parameter or other header
+   is consulted (`test_a_user_id_in_the_request_is_ignored`). A missing or invalid assertion
+   is `401` before any provider code runs.
+6. **API service: whose provider.** `UserAccess.meeting_prep` asks the connection store for
+   *that account's* three connections. A missing one fails with `409
+   provider_not_connected` naming all the missing ones, before step one. Otherwise each
+   token is decrypted (refreshed first if it expires within 90 seconds, and the replacement
+   saved) and a provider object is built around it for this request. There is no shared
+   provider to fall back to: in `user` mode `create_app` does not build one, and Terraform
+   stops handing the shared credentials to the service. *Secrets here: the token-encryption
+   key and the provider tokens, which exist in plaintext only in this process.*
+7. **Provider.** Google, Dropbox and Trello see the user's own token and enforce their own
+   permissions for that user.
+8. **Recorded.** The request log line (no ids, no content) and, for refusals and credential
+   changes, a `baskd.security` event with actor, action and outcome.
+
+| Secret | Lives in | Who can read it |
+| --- | --- | --- |
+| Session token, access token | Client's OS credential store; server keeps SHA-256 only | The user. A database reader gets hashes |
+| Assertion private key | Secret Manager → agent service | Agent service only |
+| Assertion public key | API configuration | Anyone; it is not a secret |
+| Google client secret | Secret Manager → agent (sign-in) and API (Calendar) | Both services |
+| Dropbox app secret, token-encryption key | Secret Manager → API service | API service only |
+| Provider access and refresh tokens | `connections` database, Fernet-encrypted; plaintext only in API memory during a call | API service. Not the agent, not the model, not the client |
+| PKCE verifiers, `state` | Server side per flow (state hashed; the API's verifier encrypted), ten minutes, single use | The service that started the flow |
+
+The model receives event titles and times through `events_for_model` and fixed tool
+messages. It never receives a token, an assertion or a connection record
+(`test_no_secret_reaches_logs_or_the_model`).
+
+### P9.3 Decisions
+
+**Sign-in: Google OpenID Connect from the terminal, authorization code + PKCE.** Our users
+already need a Google account for the calendar, the course staff have one, and recovery
+(lost password, lost second factor) stays with Google instead of becoming our code. `prepd
+login` asks the agent service to start a flow, opens the system browser, and receives
+`code` and `state` on `http://127.0.0.1:8765/callback`. The agent service, not the client,
+is the OAuth client: it holds the client secret, exchanges the code with its own PKCE
+verifier, and validates the ID token (signature against Google's published keys, issuer,
+audience, expiry, nonce) using Authlib and joserfc. Nothing secret is embedded in the
+client. Two things bind the browser's answer to the terminal that started it: the
+single-use `state`, and a second PKCE pair between the client and the agent service (the
+client sends a challenge at start and must present the verifier to finish), so a `code` and
+`state` copied from a browser history are not enough
+(`test_a_code_and_state_seen_in_the_browser_are_not_enough`).
+
+*Alternative considered: passkeys (WebAuthn).* Stronger against phishing and no dependency
+on Google, but a terminal client would need a hosted sign-in page, we would own account
+recovery, and users would still need the Google consent step for the calendar. Rejected for
+this milestone. *Also considered:* the device-authorization flow for remote terminals;
+Google supports it only for a short list of scopes and it is a second flow to test, so
+headless machines use a personal access token instead.
+
+**Sessions are opaque and server-side, not JWTs.** A session must be revocable the moment
+the user signs out or loses a laptop, so every request looks it up. `prepd logout` revokes
+on the server and then forgets the token locally; if the service cannot be reached the
+token is kept so it can still be revoked later.
+
+**The user assertion is asymmetric and short-lived.** The alternative was a shared HMAC
+secret, with which the API (or anyone reading its configuration) could mint an assertion
+for any user. With ES256 the API can only verify. Sixty seconds bounds a captured
+assertion; the API keeps no `jti` list, so a replay inside that minute by someone who could
+read the agent-to-API traffic would work. That traffic is TLS between two Cloud Run
+services, and the API is private.
+
+**Connection flows return through the terminal, not to a server callback.** A browser
+callback to the agent service would arrive with no session, so the service could not tell
+whether the person finishing the flow is the one who started it (an attacker could send a
+victim their link and get the victim's calendar attached to the attacker's account). With
+the loopback redirect, `code` and `state` reach the client that holds the session, and the
+API accepts them only with a user assertion for the same account *and* the same session
+that started the flow (`test_a_connect_flow_started_by_user_a_cannot_be_finished_by_user_b`,
+`test_a_session_from_another_device_cannot_finish_the_flow`). The redirect URI is server
+configuration, never a request field.
+
+**The API owns connections; the agent only forwards.** The handout asks for provider
+credentials to stay in the execution layer. The agent service has no decryption key and no
+access to the `connections` database (separate database user, separate secrets, checked by
+`terraform test`). A compromised agent service can ask the API to act for a user, since it
+holds the signing key, but cannot read or export a token.
+
+**Trello uses its token flow.** Trello's supported way to authorize an API key shows the
+user a token to paste. `prepd connect trello` reads it without echo, the API checks it
+against Trello, stores it encrypted, and asks which list to use. Tokens are requested for
+30 days and cannot be refreshed, so a Trello connection needs attention monthly.
+
+**Shared-account mode stays, behind `BASKD_AUTH_MODE=shared` (the default).** CI's
+integration tests, the HW1 to HW3 clients and `prepd prep` call the API without a user. The
+two modes do not mix in one process: `user` mode never builds the shared providers.
+
+### P9.4 What each event invalidates
+
+| Event | Stops working | Keeps working | How the user recovers |
+| --- | --- | --- | --- |
+| `prepd logout` | That session, at once, on every request. An assertion already issued for it lives up to 60 s more | Other sessions, tokens, connections, pending proposals | `prepd login` |
+| `prepd logout --all` | Every session of the account | Personal access tokens (revoke them separately), connections | `prepd login` |
+| Token revoked or expired | That token | Everything else | Create another |
+| Account disabled (operator) | All its sessions and tokens | Stored data | Operator re-enables |
+| `prepd disconnect <p>` | New work through that provider (stored tokens deleted first, then revoked at the provider); approving a pending proposal fails `provider_not_connected` and the proposal stays pending | The account, sessions, the other connections | `prepd connect <p>`, then approve again |
+| Provider revokes or expires access | The connection becomes `needs_attention` on the next refresh or call; requests fail `provider_reconnect_required` | Everything else; completed workflow steps are kept and reported | `prepd connect <p>` |
+| Token-encryption key lost | Every connection (`needs_attention`) | Accounts, sessions, conversations | Everyone reconnects |
+
+### P9.5 Stolen token, revoked connection, lost sign-in
+
+**A stolen session token** (malware reading the credential store, a copied file on a
+headless machine). The thief can do what the user can through Prepd: read conversations,
+create and approve proposals in the user's connected accounts, create access tokens, and
+disconnect or replace connections. They cannot read a provider token (no route returns
+one), cannot reach other accounts, and are held to the account's rate limits. Access ends
+when the user runs `prepd logout --all` from any signed-in client, or at expiry (30 days,
+14 idle). A token created by the thief survives `logout --all`; the user must check `prepd
+token list` and revoke it, and should disconnect and reconnect the providers. We do not yet
+notify the user of new sessions or tokens, and creating a token does not ask for a fresh
+sign-in. Both are listed in P9.7.
+
+**A stolen personal access token** is limited to its scopes: `chat` alone cannot approve
+anything, and no token can touch sessions, tokens or connections. It ends at revocation or
+expiry.
+
+**A revoked provider connection** (the user removed Prepd in Google's settings, or a Trello
+token expired). Prepd finds out on the next refresh or call, marks the connection
+`needs_attention`, and tells the user which command to run. It does not retry with any
+other credential. Conversations and pending proposals are untouched; after reconnecting the
+same proposal can be approved (`test_provider_side_revocation_leads_to_reconnect_without_losing_work`).
+
+**A lost sign-in method** (the user can no longer sign in to Google). Recovery is Google's
+account recovery; Prepd has no second factor or password of its own. Until they recover,
+existing sessions keep working up to their expiry. If the Google account is gone for good,
+the Prepd account cannot be reached and an operator must delete it; we do not move an
+account to a different Google identity, because we could not verify the request.
+
+### P9.6 Threat model additions
+
+| Resource | Attacker's action | Rule that must hold | Enforced by | Test (control in the same test unless noted) |
+| --- | --- | --- | --- | --- |
+| User B's conversation, proposal | User A substitutes B's ids on every route | `404`, nothing returned, nothing run | Agent store queries scoped to the account | `TestIsolation::test_user_b_cannot_read_or_act_on_user_a_conversation_or_proposal` |
+| User B's calendar | A calls the API directly with B's event id, or claims B's id in a field | `404` / own data only | API: provider chosen from the verified assertion | `test_direct_api_calls_reach_only_the_callers_own_calendar`, `test_a_user_id_in_the_request_is_ignored` |
+| The API's trust in the agent | A request with no, forged, altered or expired assertion | `401` before any provider code | `acting_user` | `test_missing_forged_expired_and_wrong_audience_assertions_are_refused` |
+| A user's provider account | A user with no connection triggers work | `409 provider_not_connected`; no provider object built | `UserAccess` | `test_user_without_connections_never_gets_another_users_or_a_shared_account` |
+| A sign-in | Wrong, reused or expired `state`; reused code; ID token for another audience, issuer, nonce or key | No session, no account | `SignIn.complete`, `verify_id_token` | `TestSignInIntegrity` (control: `TestScenario`) |
+| A connect flow | Another account or another session finishes it; state reused or crossed between providers; unticked scope | Nothing stored | `ConnectionService.complete` | `TestConnectIntegrity` |
+| A session | Replay after logout; expired; idle; disabled account | `401` | `Authenticator` | `TestCredentialLifecycle` |
+| An access token | Missing scope; expired; revoked; used to manage the account | `403` / `401` | `AgentAuth`, and again in the API for connections | `TestPersonalAccessTokens`, `test_an_access_token_assertion_cannot_manage_connections_on_the_api` |
+| Provider tokens at rest | Read the database | Ciphertext only; useless without the key | Fernet, key in a separate secret | `test_tokens_are_encrypted_at_rest_and_useless_without_the_key` |
+| Service capacity, model spend | Flood sign-in, requests, model calls, or send huge bodies | `429` / `413`; nothing changed | `RateLimiter`, `BodyLimit` | `TestAbuseBounds` |
+| Secrets | Read logs or the model's context | No token, key, code or assertion in either | `security_event` allow-list; error codes only from providers | `TestSecretHandling` |
+
+### P9.7 What is not done
+
+- Never run against the real providers; the OAuth clients do not exist yet.
+- No self-service account deletion. An operator deletes the account's rows in both
+  databases after the user disconnects each provider.
+- Rate limits are in memory, per instance: a restart resets them and a second instance
+  would double them.
+- No notification of new sessions or tokens, and no fresh sign-in before creating a token.
+- `prepd prep` and `scripts/demo.py` call the API without a user and do not work against a
+  `user`-mode API.
+- The agent service's OpenAPI page (`/docs`) is still served when deployed.
+- A user-mode API still has the old calendar service-account key mounted (unused).
+- Google's consent screen in Testing limits sign-in to listed test users and expires
+  refresh tokens after seven days; a real launch needs Google's verification.
+- Refreshes are coordinated by a per-process lock plus a version check in the database, not
+  by a database lock: two instances may both refresh once, and the later result is the one
+  kept. Neither Google nor Dropbox rotates refresh tokens today, so no token is lost.
 
 ## Revision history
 
@@ -1203,3 +1427,5 @@ The product's open questions, with owners and dates, are in the
   cancellation added.
 - 2026-12-02: HW3 Milestone 2 part (Prepd, P1–P8) added, with the product brief and discovery
   notes under `docs/product/` (Arda).
+- 2026-12-02: P9 added: Level 4.1 security model (accounts, sessions, user assertion,
+  per-user connections), request trace, decisions and what is not done. P4 and P7 updated.
