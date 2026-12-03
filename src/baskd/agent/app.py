@@ -32,6 +32,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from baskd import __version__
 from baskd.agent.accounts import AccountStore
 from baskd.agent.api_client import BaskdApi, HttpBaskdApi, metadata_identity_token
 from baskd.agent.approvals import ApprovalError, approve, reject
@@ -222,7 +223,7 @@ def create_agent_app(
 
     app = FastAPI(
         title="Prepd agent service",
-        version="0.4.0",
+        version=__version__,
         description="Natural-language meeting prep. Proposes changes; executes only approved ones.",
     )
 
