@@ -1052,9 +1052,14 @@ operation, which the user calls, not the model.
   It fits a terminal client and needs no browser flow. Alternative: OpenID Connect sign-in with
   Google, which a terminal can do with PKCE. It is the better long-term choice and the next
   step, but it needs a browser round trip we cannot build and test by Milestone 2.
-- **SQLite for agent state.** No new service to operate; state survives a process restart
-  (tested). The cost: on Cloud Run the file is on one instance's local disk, so a new
-  instance starts empty and pending proposals are lost (brief §5).
+- **SQLite for agent state, then Cloud SQL.** v0.4.0 kept state in SQLite on the instance:
+  no new service to operate, but a new instance started empty and pending proposals were lost
+  (brief §5). After launch the deployed service moved to Cloud SQL PostgreSQL
+  (`BASKD_AGENT_DATABASE_URL`); the same SQL runs on both, SQLite stays for tests and local
+  runs, and `tests/unit/test_agent_store.py` runs the store's contract against both.
+  Alternative: Firestore, rejected because the compare-and-set and the supersede-then-insert
+  transaction are one SQL statement each, and Level 4's accounts and provider connections are
+  relational.
 
 ## P4. What could go wrong
 

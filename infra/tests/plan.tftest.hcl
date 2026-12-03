@@ -361,3 +361,58 @@ run "staging_has_its_own_credential_secrets" {
     error_message = "staging's credentials must never be prod's secrets."
   }
 }
+
+run "agent_keeps_sqlite_until_the_database_secret_exists" {
+  command = plan
+
+  variables {
+    image       = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_image = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  }
+
+  assert {
+    condition     = length(google_sql_database_instance.agent) == 1
+    error_message = "The agent's database is created with the agent service."
+  }
+
+  assert {
+    condition = !contains(
+      [for e in google_cloud_run_v2_service.agent[0].template[0].containers[0].env : e.name],
+      "BASKD_AGENT_DATABASE_URL",
+    )
+    error_message = "Before agent_database is set, the service must not reference the empty secret."
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_service.agent[0].template[0].containers[0].startup_probe[0].failure_threshold * google_cloud_run_v2_service.agent[0].template[0].containers[0].startup_probe[0].period_seconds >= 60
+    error_message = "The agent needs at least a minute to start (two rollouts failed at 30 s)."
+  }
+}
+
+run "agent_uses_cloud_sql_when_enabled" {
+  command = plan
+
+  variables {
+    image          = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_image    = "us-east1-docker.pkg.dev/baskd-calendar/baskd/baskd@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    agent_database = true
+  }
+
+  assert {
+    condition = contains(
+      [for e in google_cloud_run_v2_service.agent[0].template[0].containers[0].env : e.name],
+      "BASKD_AGENT_DATABASE_URL",
+    )
+    error_message = "With agent_database, the service reads its database URL from the secret."
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_service.agent[0].template[0].containers[0].volume_mounts[0].mount_path == "/cloudsql"
+    error_message = "The Cloud SQL socket must be mounted where the URL's host= points."
+  }
+
+  assert {
+    condition     = google_sql_database_instance.agent[0].deletion_protection
+    error_message = "Users' pending work must not be deleted by a routine apply."
+  }
+}

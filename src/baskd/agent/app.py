@@ -45,6 +45,9 @@ class AgentSettings(BaseSettings):
     #: When set (on Cloud Run), call the API with an identity token for this audience.
     api_audience: str | None = None
     db_path: str = "prepd.sqlite3"
+    #: ``postgresql://...`` (Cloud SQL on the deployed service). When set it wins over
+    #: ``db_path``, and state survives restarts. It holds a password: keep it in a secret.
+    database_url: str | None = None
     #: ``user:sha256hex`` pairs, comma separated.
     keys: str = ""
     anthropic_api_key: str | None = None
@@ -132,7 +135,7 @@ def create_agent_app(
 ) -> FastAPI:
     settings = settings if settings is not None else AgentSettings()
     keys = settings.key_hashes()
-    store = store if store is not None else Store(settings.db_path)
+    store = store if store is not None else Store(settings.database_url or settings.db_path)
     api = api if api is not None else _http_api(settings)
     if model is None and settings.anthropic_api_key:
         model = ClaudeModel(
