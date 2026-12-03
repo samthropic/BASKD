@@ -6,6 +6,8 @@ Release notes on GitHub are built from the matching section here.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-03
+
 Prepd can be installed without building from source (#108). Each release now carries the
 `prepd` client as one executable per system and as a wheel, with checksums and build
 attestations, and an installed copy works against the deployed service without configuration.
@@ -59,6 +61,9 @@ attestations, and an installed copy works against the deployed service without c
 - Google's sign-in for Prepd is still in testing mode, so only addresses the team has added
   can sign in.
 - `prepd` is not on PyPI yet.
+
+Issues and pull requests: #108, #109. The release workflow's rehearsal on `main` built every
+file: https://github.com/samthropic/BASKD/actions/runs/47190292363
 
 ## [0.5.0] - 2026-12-03
 
@@ -538,7 +543,8 @@ First working version (spec Levels 1–2, Milestone 1). Tag `v0.1.0-alpha.1`, co
   turned an all-day event into a timed one, and a series failed with Google's own "Missing
   time zone definition" error. Single occurrences of a recurring event can still be replaced.
 
-[Unreleased]: https://github.com/samthropic/BASKD/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/samthropic/BASKD/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/samthropic/BASKD/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/samthropic/BASKD/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/samthropic/BASKD/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/samthropic/BASKD/compare/v0.2.0...v0.3.0
