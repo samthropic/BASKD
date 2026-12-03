@@ -1,0 +1,54 @@
+# Publishes the `prepd` wheel and source distribution of a *published* GitHub Release to PyPI,
+# so that `pipx install prepd` / `uv tool install prepd` work.
+#
+# Off until a human sets it up (docs/HUMAN_STEPS.md §10): the job runs only when the repository
+# variable PYPI_PUBLISH is `true`. It runs on "release published", not on the tag, because an
+# upload to PyPI cannot be taken back and a release is published only after a teammate has
+# verified its files (AGENTS.md §5). The files are the release's own: downloaded from it,
+# checked against its SHA256SUMS and its build attestation, then uploaded unchanged.
+#
+# No PyPI token is stored anywhere: PyPI trusts this workflow in this repository through
+# OpenID Connect ("trusted publishing"), and the `pypi` environment can require an approval.
+#
+# Third-party actions are pinned to commit SHAs (the version is in the trailing comment).
+name: Publish prepd to PyPI
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  pypi:
+    name: Upload the release's wheel and sdist
+    if: vars.PYPI_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/prepd/
+    permissions:
+      contents: read # download the release's files
+      attestations: read # check their build provenance
+      id-token: write # prove to PyPI which workflow is uploading (trusted publishing)
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      - name: Download the wheel and sdist from the release and verify them
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist \
+            --pattern 'prepd-*.whl' --pattern 'prepd-*.tar.gz' --pattern SHA256SUMS
+          cd dist
+          sha256sum --check --ignore-missing SHA256SUMS
+          rm SHA256SUMS
+          files=(prepd-*)
+          test "${#files[@]}" -eq 2
+          for file in "${files[@]}"; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY"
+          done
+      - name: Upload to PyPI
+        run: uv publish --trusted-publishing always dist/*

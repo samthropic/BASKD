@@ -1,6 +1,6 @@
 """Load test for the Prepd agent service: N users doing the real journey for a fixed time.
 
-Each virtual user repeats the CLI journey (src/prepd/cli.py) on a fixed pace:
+Each virtual user repeats the CLI journey (clients/prepd/src/prepd/cli.py) on a fixed pace:
 
     POST /v1/conversations                      create_conversation
     POST /v1/conversations/{id}/messages        send_message   (= time to the agent's reply)

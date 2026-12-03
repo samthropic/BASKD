@@ -102,9 +102,9 @@ notice and skips; nothing else is affected.
 Repository → *Settings* → *Branches* (or *Rules → Rulesets*) → protect `main`:
 
 - Require a pull request before merging, with **1 approval**, and dismiss stale approvals.
-- Require status checks to pass: `Lint, types, unit tests` and `Docker image builds and
-  serves /health` (the integration job cannot be required because it legitimately skips on
-  forks).
+- Require status checks to pass: `Lint, types, unit tests`, `Docker image builds and
+  serves /health` and `prepd package installs and runs alone` (the integration job cannot be
+  required because it legitimately skips on forks).
 - Require branches to be up to date before merging; block force-pushes and deletions.
 
 Also enable *Settings → General → Pull Requests → Allow squash merging* (our merge strategy)
@@ -301,3 +301,45 @@ reconnected or the rows have been re-encrypted.
 - [x] Assertion key pair and token-encryption key generated; all five secrets have a version
 - [x] `user_auth = true` applied to prod (no staging environment exists)
 - [ ] An outsider completed the getting-started page end to end
+
+---
+
+## 10. Releases people install: attestations and PyPI
+
+Every `v*` tag makes `release.yml` attach the `prepd` wheel, sdist and executables to a draft
+release, with `SHA256SUMS` and a build provenance attestation per file. That part needs no
+setup: the repository is public, and the workflow asks for the permissions it needs.
+
+**10.1 Check a draft before publishing** (the verifying teammate, AGENTS.md §5 step 4). On
+your own machine, with the file for your OS from the draft:
+
+```bash
+gh release download v0.5.1 --repo samthropic/BASKD --pattern 'prepd-0.5.1-macos-arm64' --pattern SHA256SUMS
+shasum -a 256 --ignore-missing -c SHA256SUMS            # Linux: sha256sum --ignore-missing -c
+gh attestation verify prepd-0.5.1-macos-arm64 --repo samthropic/BASKD
+```
+
+Then install it as the README says and run `prepd login` and one `prepd ask`. On Windows and
+macOS also note what the system said when the file first ran (SmartScreen, Gatekeeper): the
+executables are not signed with a Microsoft or Apple certificate. Buying those certificates
+and signing in the workflow is what would remove the warnings; we have not done it.
+
+**10.2 PyPI (optional, once).** Until this is done `pypi.yml` skips itself and `prepd` installs
+from the release files only. Nobody needs a PyPI token:
+
+1. One teammate creates a [PyPI](https://pypi.org/) account with two-factor authentication
+   and a second teammate is added as owner after the first upload (bus factor).
+2. On PyPI: *Your account → Publishing → Add a new pending publisher* (GitHub). Project name
+   `prepd`, owner `samthropic`, repository `BASKD`, workflow `pypi.yml`, environment `pypi`.
+3. On GitHub: *Settings → Environments → New environment* `pypi`; add required reviewers if
+   an upload should wait for a second person.
+4. *Settings → Secrets and variables → Actions → Variables*: `PYPI_PUBLISH` = `true`.
+5. Publish the next release. The workflow downloads that release's wheel and sdist, checks
+   them against `SHA256SUMS` and their attestation, and uploads them unchanged. A version on
+   PyPI can never be replaced, only yanked, which is why this runs after the release is
+   verified and published, not on the tag.
+6. Change the README ("`prepd` is not on PyPI yet") and tick the box below.
+
+- [ ] A teammate on Windows and one on macOS installed a released executable and signed in
+- [ ] `main` branch protection requires the `prepd package installs and runs alone` check
+- [ ] PyPI pending publisher, `pypi` environment and `PYPI_PUBLISH` set (optional)

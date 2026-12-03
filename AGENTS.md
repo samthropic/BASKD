@@ -73,6 +73,7 @@ All of these run in `.github/workflows/ci.yml` and are branch-protection require
 - `mypy` in strict mode
 - `pytest` with coverage; new code is expected to keep the package at ≥ 90 % line coverage
 - Docker image builds and answers `/health`
+- The `prepd` wheel builds, installs alone (without the services) and runs on Python 3.10
 - Integration tests against the real Google Calendar run when secrets are present (pushes to
   `main`, same-repo PRs, manual dispatch). A release additionally requires a **green
   integration run on the exact release commit**; trigger `workflow_dispatch` if needed.
@@ -101,17 +102,32 @@ coordinator than the review release):
    Verify the slice by hand once: `make run` against Google, then `make demo`.
 2. Update `CHANGELOG.md`: move "Unreleased" into a dated version section; list user-visible
    changes, breaking changes, setup/config changes, known limitations and the issues/PRs
-   involved. Merge that PR.
+   involved. In the same PR set the new version in `pyproject.toml`,
+   `clients/prepd/src/prepd/__init__.py` and the file names in README "Install prepd", then
+   `uv lock` (`tests/prepd/test_packaging.py` fails while they differ). Merge that PR. If it
+   or anything since the last release touched `release.yml`, `clients/prepd/prepd.spec` or
+   the `prepd` package, run the release workflow by hand on `main` first (*Actions → Release
+   draft → Run workflow*): it builds and checks every file without creating a release.
 3. Tag and push: `git tag -a v0.1.0-rc.1 -m "v0.1.0-rc.1" && git push origin v0.1.0-rc.1`.
-   `release.yml` creates a **draft** GitHub Release with auto-generated notes.
-4. A **different teammate** does a fresh checkout of the tag (`git clone`, `git checkout
-   v0.1.0-rc.1`), follows the README, runs `make check` and the demo, and posts the result
-   (link to their terminal output or CI run) on the release draft. They state their OS and,
-   when anyone on the team has one, use an OS that CI does not cover (CI runs Linux).
-5. The coordinator replaces the auto-generated notes with the CHANGELOG section plus links to
-   the CI run and the verification above, marks prereleases as such, and publishes.
-   **Not before step 4's result is linked on the draft**: a release that cannot be verified
-   stays a draft, even if that means missing the date (see `docs/TEAM_AGREEMENT.md` §7).
+   `release.yml` builds the `prepd` wheel, sdist and the executables for Linux, macOS and
+   Windows, writes `SHA256SUMS`, attests every file's build provenance, and creates a
+   **draft** GitHub Release with those files and the CHANGELOG section as notes. It fails,
+   and creates nothing, when the tag does not name the package version.
+4. A **different teammate** verifies the draft as a user would, without a checkout: download
+   the `prepd` file for their OS and `SHA256SUMS` from the draft, check the hash and
+   `gh attestation verify <file> --repo samthropic/BASKD`, then follow README "Install prepd"
+   through `prepd login` and one `prepd ask`. They also do a fresh checkout of the tag
+   (`git clone`, `git checkout v0.1.0-rc.1`) and run `make check` and the demo. They post the
+   result (link to their terminal output or CI run) on the release draft and state their OS;
+   when anyone on the team has one, use an OS that CI does not cover (the unit tests run on
+   Linux only; Windows and macOS are only built and started by `release.yml`).
+5. The coordinator adds links to the CI run and the verification above to the draft's notes
+   (and the CHANGELOG section, if the workflow warned that it found none), marks prereleases
+   as such, and publishes. **Not before step 4's result is linked on the draft**: a release
+   that cannot be verified stays a draft, even if that means missing the date (see
+   `docs/TEAM_AGREEMENT.md` §7). Publishing is also what uploads `prepd` to PyPI, once
+   `pypi.yml` is switched on (`docs/HUMAN_STEPS.md` §10). Files on a published release are
+   never replaced.
 6. Announce in the team channel; move the issues to Released.
 
 **Defective release:** publish a GitHub issue titled `Release vX.Y.Z: <problem>` within the
@@ -160,11 +176,12 @@ imports `api/` except `app.py`. Validation happens once, in `models.py`; errors 
 | Add a configuration setting | `settings.py` (+ fail-fast validation) → `.env.example` | README configuration table; `Dockerfile`/`ci.yml` if it is a secret | `tests/unit/test_settings_and_app.py` |
 | Add a provider (e.g. Microsoft Graph) | `providers/<name>.py` (five methods + `name`) → `settings.py` → `providers/__init__.py::build_provider` | `docs/REQUIREMENTS.md` §3; README | fake-SDK unit tests (copy the pattern in `test_google_provider.py`) + self-skipping `tests/integration/test_<name>.py` |
 | Add cross-cutting behaviour (auth, idempotency, retries, logging) | New module under `api/` (middleware/dependency) or a small service layer between `api/events.py` and the provider; wire it in `app.py::create_app` | README security note / `docs/NEXT_STEPS.md` | `test_api_*` via the `client` fixture; `FailingProvider` in `tests/conftest.py` for failure paths |
-| Change sign-in, sessions, tokens or rate limits (Level 4.1) | `agent/auth.py` (rules) → `agent/accounts.py` (tables) → `agent/auth_routes.py` (routes, the dependency every other route authenticates with) → `prepd/cli.py`, `prepd/auth.py` | README "Getting started with your own accounts"; `DESIGN.md` P9; `CHANGELOG.md` | `tests/unit/test_level4_security.py` (two users, whole stack: `tests/level4.py`), `tests/unit/test_level4_units.py`, `tests/prepd/test_cli_auth.py` |
+| Change sign-in, sessions, tokens or rate limits (Level 4.1) | `agent/auth.py` (rules) → `agent/accounts.py` (tables) → `agent/auth_routes.py` (routes, the dependency every other route authenticates with) → `clients/prepd/src/prepd/cli.py`, `auth.py` | README "Getting started with your own accounts"; `DESIGN.md` P9; `CHANGELOG.md` | `tests/unit/test_level4_security.py` (two users, whole stack: `tests/level4.py`), `tests/unit/test_level4_units.py`, `tests/prepd/test_cli_auth.py` |
 | Change how the API learns the user, or a provider connection (Level 4.1) | `identity.py` (assertion) → `connections/service.py` (flows, refresh, revoke; `store.py`, `vault.py`) → `user_access.py` (per-user providers) → `api/connections.py`, `api/dependencies.py` | README error and configuration tables; `docs/HUMAN_STEPS.md` §9; `infra/auth.tf` if a secret is involved | the same three test files; fake provider endpoints in `tests/fake_oauth.py`; `infra/tests/plan.tftest.hcl` |
 | Add or swap a vertical implementation (HW3 storage or issue tracker) | `pyproject.toml` (`dependencies` + `[tool.uv.sources]` tag or rev) → `uv lock` → `settings.py` (a new `StorageImplementation`/`IssueImplementation` name + its credential check) → `workflow/composition.py` (the only module that imports it) | README configuration table; `.env.example`; `CHANGELOG.md` | `tests/unit/test_workflow_composition.py` (built offline, right contract type) |
 | Move to a new tag of the shared `calendar-contract` package | `pyproject.toml` (`[tool.uv.sources]` tag) → `uv lock` → `contract.py` if the shared models, codes or signatures changed | README "The shared contract with Teams 2 and 5"; `CHANGELOG.md` | `tests/unit/test_contract_conformance.py` (the shared suite runs there; remove an `xfail` once its issue is fixed) |
 | Change CI, release or Docker | `.github/workflows/ci.yml`, `release.yml`, `Dockerfile`, `.dockerignore` | this file §4/§5; `docs/DEPLOYMENT.md` | the `docker` CI job is the test |
+| Change what users install (the `prepd` package, the executables, release files) | `clients/prepd/pyproject.toml` (dependencies: `keyring` only; standard library otherwise) → `clients/prepd/prepd.spec` (PyInstaller) → `.github/workflows/release.yml` (build matrix, checksums, attestation), `pypi.yml` | README "Install prepd"; `clients/prepd/README.md`; §5 here; `docs/DEPLOYMENT.md` §7; `CHANGELOG.md` | `tests/prepd/test_packaging.py`; the `package` CI job; `make binary` locally; a `workflow_dispatch` run of `release.yml` for the other systems |
 | Change the cloud infrastructure | `infra/*.tf` (Terraform; state in GCS, see `infra/README.md`) | `infra/README.md` (setup, teardown, resource table); `docs/DEPLOYMENT.md` §4 | `infra/tests/plan.tftest.hcl` (`terraform test`, offline) |
 | Change how the team works | this file; `docs/TEAM_AGREEMENT.md` | | |
 
@@ -175,7 +192,9 @@ Google SDK in `tests/unit/test_google_provider.py`.
 
 ## 7. Repository conventions (read before changing code)
 
-- Layout: `src/baskd/` (package), `tests/unit`, `tests/integration`, `docs/`, `scripts/`.
+- Layout: `src/baskd/` (the services' package), `clients/prepd/` (the `prepd` terminal client,
+  its own distribution and a member of the uv workspace; it never imports `baskd`),
+  `tests/unit`, `tests/integration`, `tests/prepd`, `docs/`, `scripts/`.
   Architecture and the reasoning behind it: `docs/ARCHITECTURE.md`.
 - Dependency inversion is the one rule we do not bend: `baskd/api` and `baskd/app.py` import
   `baskd.ports.CalendarProvider`, never a concrete provider. Only `baskd/providers/google.py`

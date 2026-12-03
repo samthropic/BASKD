@@ -1,0 +1,62 @@
+# The standalone `prepd` distribution: the terminal client only, without the services.
+#
+# This is what a user installs (wheel, sdist and the single-file executables attached to each
+# GitHub Release; see the repository README, "Install prepd"). It is a member of the uv
+# workspace in the repository root, so `uv sync --locked` there installs it for development
+# and `uv.lock` pins its dependencies, including the release build tooling below.
+[project]
+name = "prepd"
+dynamic = ["version"]
+description = "Prepd: prepare meetings across calendar, storage and issues from your terminal."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = [
+    # The operating system's credential store for the `prepd login` session. Everything else
+    # the client uses is in the standard library.
+    "keyring>=25.7.0",
+]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+]
+
+[project.urls]
+Homepage = "https://github.com/samthropic/BASKD"
+Changelog = "https://github.com/samthropic/BASKD/blob/main/CHANGELOG.md"
+Issues = "https://github.com/samthropic/BASKD/issues"
+
+[project.scripts]
+prepd = "prepd.cli:main"
+
+[dependency-groups]
+# Builds the single-file executables (release.yml, `make binary`). Pinned through uv.lock.
+binary = ["pyinstaller>=6.11"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+# One place for the version: `prepd --version` reads the same constant, also inside the
+# single-file executables, where there is no installed distribution to ask.
+path = "src/prepd/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/prepd"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/prepd", "README.md", "LICENSE"]
+
+[tool.uv]
+# The version comes from a source file, so uv has to rebuild the package when that changes.
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/prepd/__init__.py" }]
+
+[tool.ruff]
+# The repository's rules, checked against the oldest Python the client supports.
+extend = "../../pyproject.toml"
+target-version = "py310"

@@ -17,7 +17,7 @@ make run-memory
 - `make run-memory` starts the API service on `http://localhost:8000` with in-memory calendar, storage, and issue tracker implementations. This allows the workflow to be tested without real provider credentials.
 - In a second terminal, run `uv run prepd ...` from the repository directory. `uv run` executes the CLI in the project's Python environment.
 
-These are the local setup commands documented in the [CLI README](../../src/prepd/README.md). The screenshots below show CLI output; they do not independently establish which provider configuration was used.
+These are the local setup commands documented in the [CLI README](../../clients/prepd/README.md). The screenshots below show CLI output; they do not independently establish which provider configuration was used.
 
 ## 2. Successful meeting preparation
 
@@ -136,9 +136,9 @@ The current release uses shared test provider accounts rather than individual pr
 
 ## 5. Implementation references
 
-- [CLI instructions and configuration](../../src/prepd/README.md)
-- [CLI argument parsing and request handling](../../src/prepd/cli.py)
-- [CLI output and recovery command generation](../../src/prepd/render.py)
+- [CLI instructions and configuration](../../clients/prepd/README.md)
+- [CLI argument parsing and request handling](../../clients/prepd/src/prepd/cli.py)
+- [CLI output and recovery command generation](../../clients/prepd/src/prepd/render.py)
 - [Meeting-prep API endpoint](../../src/baskd/api/workflows.py)
 - [Three-vertical workflow and recovery logic](../../src/baskd/workflow/meeting_prep.py)
 - [Prepd implementation PR #78](https://github.com/samthropic/BASKD/pull/78)

@@ -26,7 +26,7 @@ Contents: [1. Launch and criteria](#1-launch-definition-and-acceptance-criteria)
   access was by access key issued by hand (`python -m baskd.agent.keys <user>`).
 - **Simultaneous users we promise: 10.** Reasoning: two sister teams of about 5 plus our own
   team, trying the product during the same class or demo slot. We test 3x that as a burst.
-- **Traffic mix per active user** (the `prepd` CLI journey, `src/prepd/cli.py`): one meeting-prep
+- **Traffic mix per active user** (the `prepd` CLI journey, `clients/prepd/src/prepd/cli.py`): one meeting-prep
   task every 100 s while active (create conversation → message → show → approve → show), a
   10 s human review before approving, and a status read of the latest proposal every 2 s in
   between (a watcher; the CLI's `show`). For 10 users that is **6 tasks started per minute**
@@ -187,7 +187,7 @@ effort medium) and from reading the code path.
 
 | Stage | Per task | Source |
 | --- | --- | --- |
-| Agent HTTP requests | 1 create + 1 message + 1 approve + 2 shows = 5, plus polling (§1.1) | `src/prepd/cli.py` |
+| Agent HTTP requests | 1 create + 1 message + 1 approve + 2 shows = 5, plus polling (§1.1) | `clients/prepd/src/prepd/cli.py` |
 | Model calls | 1.86 mean (2 for a supported request; 1 for a clarifying question) | eval |
 | Model tokens | 3,516 input + 399 output (mean); max 3,959 + 540 | eval |
 | Model cost | $0.022 mean (Opus 5.5: $4 / $20 per MTok), $0.027 max | eval |

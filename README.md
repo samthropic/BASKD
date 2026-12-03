@@ -15,6 +15,96 @@ injected interface. [`CHANGELOG.md`](CHANGELOG.md) lists what changed in each re
 [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) maps the spec levels to evidence.
 Earlier releases: `v0.1.0-alpha.1` (Milestone 1, Oct 7) and `v0.1.0-rc.1` (review release, Oct 14).
 
+## Install prepd
+
+`prepd` is the product's command-line client: you ask for a meeting in plain language, it
+shows the calendar event, agenda document and prep issue it would create, and nothing is
+written until you approve. You do not need this repository, Python or a server. Download one
+file from the [latest release](https://github.com/samthropic/BASKD/releases/latest):
+
+| Your computer | File |
+| --- | --- |
+| macOS, Apple Silicon (M1 or newer) | `prepd-0.5.1-macos-arm64` |
+| macOS, Intel | `prepd-0.5.1-macos-x86_64` |
+| Windows 10 or 11, 64-bit | `prepd-0.5.1-windows-x86_64.exe` |
+| Linux, x86_64, glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) | `prepd-0.5.1-linux-x86_64` |
+| Anything else with Python 3.10 or newer (ARM or older Linux, Alpine) | `prepd-0.5.1-py3-none-any.whl`, see "With Python" below |
+
+**macOS and Linux** (Terminal). Use the file name from the table; on Linux the check is
+`sha256sum --ignore-missing -c SHA256SUMS`:
+
+```bash
+cd ~/Downloads
+curl -LO https://github.com/samthropic/BASKD/releases/download/v0.5.1/prepd-0.5.1-macos-arm64
+curl -LO https://github.com/samthropic/BASKD/releases/download/v0.5.1/SHA256SUMS
+shasum -a 256 --ignore-missing -c SHA256SUMS     # must print "prepd-0.5.1-macos-arm64: OK"
+sudo mkdir -p /usr/local/bin
+sudo install -m 755 prepd-0.5.1-macos-arm64 /usr/local/bin/prepd
+prepd --version                                   # prepd 0.5.1
+```
+
+**Windows** (PowerShell):
+
+```powershell
+cd $HOME\Downloads
+curl.exe -LO https://github.com/samthropic/BASKD/releases/download/v0.5.1/prepd-0.5.1-windows-x86_64.exe
+curl.exe -LO https://github.com/samthropic/BASKD/releases/download/v0.5.1/SHA256SUMS
+# must print True: the file's SHA-256 is the one the release lists
+(Select-String 'windows-x86_64.exe' SHA256SUMS).Line.Split(' ')[0] -eq (Get-FileHash prepd-0.5.1-windows-x86_64.exe).Hash
+Move-Item prepd-0.5.1-windows-x86_64.exe "$env:LOCALAPPDATA\Microsoft\WindowsApps\prepd.exe"
+prepd --version                                   # prepd 0.5.1
+```
+
+`WindowsApps` is a folder of your own that Windows already searches for commands. Any other
+folder works too: run the file by its path (`.\prepd.exe`) or add the folder to `Path`.
+
+**Check that the file is ours.** `SHA256SUMS` on the release page lists the SHA-256 of every
+file, which the commands above compare with your download. Each file also has a build
+provenance attestation, signed through GitHub: it proves the file was built by this
+repository's release workflow from the tagged commit, not uploaded by hand. With the
+[GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify prepd-0.5.1-macos-arm64 --repo samthropic/BASKD
+```
+
+**If the system refuses to start it.** The executables are not signed with an Apple or
+Microsoft developer certificate, so a copy downloaded with a browser is held back the first
+time. macOS ("Apple could not verify..."): run
+`xattr -d com.apple.quarantine /usr/local/bin/prepd`, or allow it under System Settings →
+Privacy & Security → Open Anyway. Windows ("Windows protected your PC"): More info → Run
+anyway, or `Unblock-File` on the file. Do the check above first; it is what tells you the file
+is the released one.
+
+**With Python** (3.10 or newer) instead of an executable, using
+[`uv`](https://docs.astral.sh/uv/) or [`pipx`](https://pipx.pypa.io/):
+
+```bash
+uv tool install https://github.com/samthropic/BASKD/releases/download/v0.5.1/prepd-0.5.1-py3-none-any.whl
+pipx install https://github.com/samthropic/BASKD/releases/download/v0.5.1/prepd-0.5.1-py3-none-any.whl
+```
+
+`prepd` is not on PyPI yet; once it is, `uv tool install prepd` or `pipx install prepd` does
+the same. To update, install the newer release the same way; to remove it, delete the file
+(or `uv tool uninstall prepd`).
+
+**First run.** `prepd` talks to our deployed service, so there is nothing to configure:
+
+```bash
+prepd login              # opens your browser: sign in with Google
+prepd connect google     # your Google Calendar
+prepd connect dropbox    # where agendas are saved
+prepd connect trello     # where prep issues go; you pick the list
+prepd ask "Set up a 30-minute retro next Friday at 2pm about launch feedback"
+prepd approve <proposal id>     # shows the exact changes, asks, then makes them
+```
+
+Each `connect` opens the browser once; `prepd connections` shows what is still missing. The
+changes land in your own accounts. Google's sign-in for Prepd is still in its testing mode,
+so only addresses the team has added can sign in: ask the team to add yours (anyone else sees
+"access blocked"). What each command does, how to sign out and how to disconnect a provider
+are under [Getting started with your own accounts](#getting-started-with-your-own-accounts-level-41).
+
 ## Team
 
 - Sam Fiallos
@@ -45,9 +135,10 @@ Earlier releases: `v0.1.0-alpha.1` (Milestone 1, Oct 7) and `v0.1.0-rc.1` (revie
 | [`AGENTS.md`](AGENTS.md) | Development workflow, review and release process; the "what to touch for a given change" map; the instructions coding agents follow in this repo |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | The five-step version of the above for a first contribution |
 
-## Quick start
+## For developers: quick start from source
 
-Requirements: **Python 3.12** (pinned in `.python-version`) and [`uv`](https://docs.astral.sh/uv/)
+Using the product needs none of this ([Install prepd](#install-prepd)). To work on the code:
+**Python 3.12** (pinned in `.python-version`) and [`uv`](https://docs.astral.sh/uv/)
 (`brew install uv`, `pipx install uv`, or `curl -LsSf https://astral.sh/uv/install.sh | sh`).
 `uv` downloads the right Python if you do not have it.
 
@@ -80,50 +171,47 @@ cloud storage and a prep issue, **after you approve the exact changes**. Brief:
 [`docs/product/BRIEF.md`](docs/product/BRIEF.md); design: [DESIGN.md](DESIGN.md#hw3-milestone-2-prepd);
 launch readiness, load tests and the operator runbook: [`docs/READINESS.md`](docs/READINESS.md).
 
-**Try the deployed product** (no server to run): ask the team for a Prepd access key, then
+**Try the deployed product** (no server to run, no repository to clone):
+[install `prepd`](#install-prepd), sign in and connect your accounts as shown there, then
 
 ```bash
-git clone https://github.com/samthropic/BASKD.git && cd BASKD && uv sync --locked
-export PREPD_AGENT_URL=https://baskd-agent-2h3zmmmvma-ue.a.run.app PREPD_KEY=<your key>
-uv run prepd ask "What meetings do I have next week?"
-uv run prepd ask "Set up a 30-minute retro next Friday at 2pm about launch feedback"
-uv run prepd approve <proposal id>     # shows the exact changes first
+prepd ask "What meetings do I have next week?"
+prepd ask "Set up a 30-minute retro next Friday at 2pm about launch feedback"
+prepd approve <proposal id>     # shows the exact changes first
 ```
 
 Or hand a request off and come back to it (background runs, once enabled on the service):
 
 ```bash
-uv run prepd ask --background "Prepare next Friday's retro"   # prints a task id; you can leave
-uv run prepd tasks                    # * marks tasks that need you or finished since you looked
-uv run prepd status <task id> --wait  # progress; waits until it needs you or finishes
-uv run prepd cancel <task id> --task
+prepd ask --background "Prepare next Friday's retro"   # prints a task id; you can leave
+prepd tasks                    # * marks tasks that need you or finished since you looked
+prepd status <task id> --wait  # progress; waits until it needs you or finishes
+prepd cancel <task id> --task
 ```
 
-The deployed agent still writes to the team's shared test accounts (Google Calendar,
-Dropbox, Trello), so every user sees the same calendar. The code for per-user sign-in and
-connections (Level 4.1, next section) is merged but is switched on per deployment, and the
-deployed service stays in shared-account mode until the setup in
-[`docs/HUMAN_STEPS.md` §9](docs/HUMAN_STEPS.md#9-level-41-sign-in-and-per-user-connections)
-is done.
+The deployed service runs in sign-in mode (since v0.5.0): every request acts on the
+signed-in person's own Google Calendar, Dropbox and Trello, and there is no shared account
+to fall back to. The operator setup behind it is
+[`docs/HUMAN_STEPS.md` §9](docs/HUMAN_STEPS.md#9-level-41-sign-in-and-per-user-connections).
 
 ### Getting started with your own accounts (Level 4.1)
 
-On a deployment with sign-in switched on (`BASKD_AUTH_MODE=user` on the API service), you need
-no key from the team: a Google account to sign in with, and your own Google Calendar, Dropbox
-and Trello accounts.
+On a deployment with sign-in switched on (`BASKD_AUTH_MODE=user` on the API service, as on
+the deployed one), you need no key from the team: a Google account to sign in with, and your
+own Google Calendar, Dropbox and Trello accounts. With `prepd` [installed](#install-prepd):
 
 ```bash
-git clone https://github.com/samthropic/BASKD.git && cd BASKD && uv sync --locked
-export PREPD_AGENT_URL=<the agent service URL>
-
-uv run prepd login                 # opens your browser: sign in with Google
-uv run prepd connections           # shows what is connected and what to run next
-uv run prepd connect google        # browser: allow Prepd to see and edit calendar events
-uv run prepd connect dropbox       # browser: allow Prepd to read and write its files
-uv run prepd connect trello        # browser: click Allow, paste the token, pick a list
-uv run prepd ask "Set up a 30-minute retro next Friday at 2pm about launch feedback"
-uv run prepd approve <proposal id> # shows the exact changes; they land in YOUR accounts
+prepd login                 # opens your browser: sign in with Google
+prepd connections           # shows what is connected and what to run next
+prepd connect google        # browser: allow Prepd to see and edit calendar events
+prepd connect dropbox       # browser: allow Prepd to read and write its files
+prepd connect trello        # browser: click Allow, paste the token, pick a list
+prepd ask "Set up a 30-minute retro next Friday at 2pm about launch feedback"
+prepd approve <proposal id> # shows the exact changes; they land in YOUR accounts
 ```
+
+`prepd` uses the deployed agent service unless `PREPD_AGENT_URL` (or `--agent-url`) names
+another one, such as a local stack.
 
 Come back later and just run `prepd ask ...`: the session is kept in your operating system's
 credential store (Keychain, Credential Locker, Secret Service) for 30 days, or 14 days without
@@ -146,16 +234,16 @@ with Google: Prepd has no password of its own to reset. `prepd connect` listens 
 `127.0.0.1:8765` for the browser to come back; if that port is busy, close what uses it.
 `prepd connect trello` authorizes whichever Trello account your browser is logged in to, and
 that account needs at least one open board with a list; otherwise it says "no open lists" (check
-the avatar on trello.com, or create a board and connect again). Set `PREPD_AGENT_URL` in every
-new terminal (or in your shell profile): sessions are stored per agent URL, so without it
-`prepd` looks for a session on `localhost` and says you are not signed in.
+the avatar on trello.com, or create a board and connect again). Sessions are stored per agent
+URL: if you point `PREPD_AGENT_URL` at another service, `prepd` looks for a session there and
+says you are not signed in until you run `prepd login` for it.
 `prepd prep` (the fixed workflow, sent straight to the API) only works against an API in
 shared-account mode. To remove your data, disconnect each provider and ask the team to delete
 the account (an operator step, see [DESIGN.md P9](DESIGN.md#p9-level-41-secure-the-service)).
 
 ### Running it yourself
 
-Three pieces: the `prepd` CLI ([`src/prepd`](src/prepd/README.md)), the agent service
+Three pieces: the `prepd` CLI ([`clients/prepd`](clients/prepd/README.md), its own package), the agent service
 (`src/baskd/agent`, a separate FastAPI app with its own database: PostgreSQL when deployed, SQLite locally), and the API service
 above, which is the only thing that talks to the providers.
 
@@ -168,8 +256,8 @@ uv run python -m baskd.agent.keys "$USER"
 # 3. the agent service (needs a Claude API key for the model)
 BASKD_AGENT_KEYS="<entry from step 2>" BASKD_AGENT_ANTHROPIC_API_KEY=sk-ant-... \
   uv run uvicorn baskd.agent.app:create_agent_app --factory --port 8100
-# 4. use it
-export PREPD_KEY=<key from step 2>
+# 4. use it: point prepd at the local agent (its default is the deployed one)
+export PREPD_AGENT_URL=http://localhost:8100 PREPD_KEY=<key from step 2>
 uv run prepd ask "set up sprint planning on Tuesday at 10am, 30 minutes, agenda: goals, risks"
 uv run prepd approve <proposal id>        # shows the exact changes, then runs them
 uv run prepd prep --title ... --start ... --end ... --agenda ...   # no agent, no model
@@ -250,8 +338,10 @@ Without
 fields plus `provider`, `reason`, `kind`, `target` and `count`: never a token, a key, an email
 body or provider text.
 
-**Known limitations:** the deployed service still uses one shared developer account per
-vertical until an operator switches user mode on (see above); the agent service runs one
+**Known limitations:** Google's sign-in for Prepd is in testing mode, so only addresses the
+team has added can sign in, and a Google Calendar connection has to be renewed every 7 days;
+the `prepd` executables are not signed with an Apple or Microsoft certificate (see
+[Install prepd](#install-prepd)); the agent service runs one
 instance, and its rate limits are kept in that instance's memory; no web interface; the model
 path is evaluated only when a model key is configured; deleting an account is an operator
 step, not a command.
@@ -543,8 +633,11 @@ uv run pytest --cov # coverage report (new code is expected to stay ≥ 90%)
 
 CI (`.github/workflows/ci.yml`) runs the checks on every push and pull request, runs the real
 Google integration tests when the repository secrets are configured (pushes to `main`,
-same-repo PRs, manual dispatch), and builds the Docker image. Pushing a `v*` tag drafts a
-GitHub Release for a human to review and publish (`.github/workflows/release.yml`).
+same-repo PRs, manual dispatch), builds the Docker image, and installs the `prepd` wheel alone
+to prove it runs without the services. Pushing a `v*` tag drafts a GitHub Release for a human
+to review and publish (`.github/workflows/release.yml`): it builds the `prepd` wheel and the
+executables for Linux, macOS and Windows, and attaches them with `SHA256SUMS` and build
+attestations. `make package` and `make binary` build the same files locally.
 The workflow itself, including review and release rules, is written down in
 [`AGENTS.md`](AGENTS.md).
 

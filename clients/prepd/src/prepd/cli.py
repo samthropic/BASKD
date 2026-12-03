@@ -9,8 +9,11 @@ to an API service that runs in shared-account mode), and for background runs ``a
 
 Configuration comes from the environment, and flags override it:
 
-* ``PREPD_API_URL`` (``--api-url``): the API service, default ``http://localhost:8000``.
-* ``PREPD_AGENT_URL`` (``--agent-url``): the agent service, default ``http://localhost:8100``.
+* ``PREPD_API_URL`` (``--api-url``): the API service, default ``http://localhost:8000``
+  (only ``prep`` calls it, and only a local or shared-account API accepts that).
+* ``PREPD_AGENT_URL`` (``--agent-url``): the agent service, default the deployed one
+  (:data:`DEFAULT_AGENT_URL`), so an installed copy works without configuration. For a local
+  stack set it to ``http://localhost:8100``.
 * ``PREPD_KEY`` (``--key``): a personal access token for the agent service. Without it the
   session saved by ``prepd login`` is used.
 * ``PREPD_API_TOKEN`` (``--api-token``): an optional bearer token for the API service, such as
@@ -23,18 +26,19 @@ task that failed or was cancelled), 2 usage error, 3 a service could not be reac
 from __future__ import annotations
 
 import argparse
+import codecs
 import getpass
+import io
 import os
 import socket
 import sys
 import time
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
-from importlib import metadata
 from typing import TextIO
 from urllib.parse import quote
 
-from prepd import render
+from prepd import __version__, render
 from prepd.auth import (
     AuthorizationFailed,
     Authorizer,
@@ -46,7 +50,8 @@ from prepd.auth import (
 from prepd.transport import ConnectionFailed, JsonObject, Transport, UrllibTransport
 
 DEFAULT_API_URL = "http://localhost:8000"
-DEFAULT_AGENT_URL = "http://localhost:8100"
+#: The deployed agent service (Cloud Run, prod). Sessions are stored per agent URL.
+DEFAULT_AGENT_URL = "https://baskd-agent-2h3zmmmvma-ue.a.run.app"
 PROVIDERS = ("google", "dropbox", "trello")
 
 EXIT_OK, EXIT_SERVICE_ERROR, EXIT_USAGE, EXIT_UNREACHABLE = 0, 1, 2, 3
@@ -67,7 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="prepd", description="Prepare meetings across calendar, storage and issues."
     )
-    parser.add_argument("--version", action="version", version=f"prepd {_version()}")
+    parser.add_argument("--version", action="version", version=f"prepd {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
     prep = commands.add_parser(
@@ -173,7 +178,7 @@ def main(
     """Run one command and return its exit code (the console script exits with it)."""
     args = build_parser().parse_args(argv)
     environment = os.environ if env is None else env
-    out = stdout or sys.stdout
+    out = stdout or _tolerant(sys.stdout)
     source = stdin or sys.stdin
     cli = _Cli(
         args,
@@ -187,7 +192,7 @@ def main(
         read_secret or (lambda prompt: _read_secret(prompt, source, out)),
         sleep,
     )
-    err = stderr or sys.stderr
+    err = stderr or _tolerant(sys.stderr)
     try:
         return cli.run()
     except UsageError as error:
@@ -680,16 +685,21 @@ class _Cli:
         return EXIT_OK
 
 
+def _tolerant(stream: TextIO) -> TextIO:
+    """Let ``stream`` print "?" for a character its encoding lacks instead of raising.
+
+    The output uses "✓", "✗" and "…". A Windows code page (cp1252, cp437) or a C locale cannot
+    encode all of them, and without this a command would stop with ``UnicodeEncodeError``
+    partway through its output, most often when it is piped or redirected.
+    """
+    if isinstance(stream, io.TextIOWrapper) and codecs.lookup(stream.encoding).name != "utf-8":
+        stream.reconfigure(errors="replace")
+    return stream
+
+
 def _read_secret(prompt: str, stdin: TextIO, stdout: TextIO) -> str:
     """Read a pasted secret without echoing it when there is a terminal to hide it on."""
     if stdin is sys.stdin and sys.stdin.isatty():  # pragma: no cover - needs a terminal
         return getpass.getpass(prompt)
     print(prompt, end="", file=stdout, flush=True)
     return stdin.readline()
-
-
-def _version() -> str:
-    try:
-        return metadata.version("baskd")
-    except metadata.PackageNotFoundError:  # pragma: no cover - only outside an install
-        return "unknown"

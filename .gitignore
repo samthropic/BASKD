@@ -29,6 +29,8 @@ MANIFEST
 # PyInstaller
 *.manifest
 *.spec
+# ... except the one that describes the prepd executable (release.yml, `make binary`).
+!clients/prepd/prepd.spec
 
 # Installer logs
 pip-log.txt

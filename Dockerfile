@@ -21,13 +21,18 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Dependencies first (cached unless pyproject.toml / uv.lock change) ...
+# The prepd client (clients/prepd) is a member of the uv workspace, so uv reads its
+# pyproject.toml to check the lockfile. It is a development dependency: `--no-dev` leaves it,
+# and its sources, out of the image.
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+    --mount=type=bind,source=clients/prepd/pyproject.toml,target=clients/prepd/pyproject.toml \
     uv sync --locked --no-install-project --no-dev
 
 # ... then the project itself, installed as a regular (non-editable) package.
 COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY clients/prepd/pyproject.toml ./clients/prepd/pyproject.toml
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable

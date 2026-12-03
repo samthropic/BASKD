@@ -2,7 +2,8 @@
 
 The handout only requires a runnable **source release** (clone the tag, follow the README).
 This document covers the other ways to run the service, in increasing order of effort, so the
-team can choose deliberately. Nothing here is required for Milestone 1.
+team can choose deliberately. Nothing here is required for Milestone 1. What a *user* installs
+(the `prepd` client, from the files on each GitHub Release) is §7.
 
 > Before exposing the service anywhere other than `127.0.0.1`, read the security note in the
 > README: the API has no caller authentication yet. Whoever can reach the port can edit the
@@ -180,3 +181,44 @@ Run in the disposable `baskd-staging` service:
 
 The smoke check deletes its own events even when it fails, so the drill leaves nothing in the
 calendar.
+
+## 7. What users install: the `prepd` release files
+
+The services above are deployed by us. What a user installs is the `prepd` client, and it
+comes from the same `v*` tag through [`.github/workflows/release.yml`](../.github/workflows/release.yml):
+
+| File on the release | Built by | For |
+| --- | --- | --- |
+| `prepd-<version>-linux-x86_64` | PyInstaller on `ubuntu-22.04` | Linux with glibc 2.35 or newer |
+| `prepd-<version>-macos-arm64`, `-macos-x86_64` | PyInstaller on `macos-latest`, `macos-15-intel` | macOS 11 or newer |
+| `prepd-<version>-windows-x86_64.exe` | PyInstaller on `windows-latest` | Windows 10 and 11 |
+| `prepd-<version>-py3-none-any.whl`, `prepd-<version>.tar.gz` | `uv build --package prepd` | any system with Python 3.10 or newer |
+| `SHA256SUMS` | `sha256sum` over the files above | checking a download |
+
+- **One file, no Python needed.** Each executable contains Python 3.12, the `prepd` package
+  (`clients/prepd`) and `keyring` with that system's credential-store backend. It is described
+  by [`clients/prepd/prepd.spec`](../clients/prepd/prepd.spec); PyInstaller is pinned in
+  `uv.lock`. PyInstaller cannot cross-compile, hence one runner per system. Each job starts
+  the file it built (`--version`, `--help`, a command that needs a session) and checks that
+  the credential-store modules are inside. It does not sign in: a teammate does that on a
+  real machine before the release is published (`AGENTS.md` §5, step 4).
+- **Verification.** `SHA256SUMS` shows a download is the file on the release. The build
+  provenance attestation (`actions/attest-build-provenance`, signed through Sigstore with the
+  workflow's own identity; no key is stored) shows the file was built by `release.yml` in
+  this repository from the tagged commit: `gh attestation verify <file> --repo samthropic/BASKD`.
+- **Not signed for the operating systems.** There is no Apple notarization and no Windows
+  code-signing certificate, so Gatekeeper and SmartScreen hold back a copy downloaded with a
+  browser. README "Install prepd" says how to proceed after checking the hash.
+- **Where an installed copy points.** `prepd` defaults to the deployed agent service
+  (`DEFAULT_AGENT_URL` in `clients/prepd/src/prepd/cli.py`). If that URL ever changes (a new
+  Cloud Run project or region), released copies keep the old one: keep the old service
+  answering, or tell users to set `PREPD_AGENT_URL`, and release a new version.
+- **Rehearsal.** *Actions → Release draft → Run workflow* builds and checks every file on any
+  branch and keeps them as workflow artifacts for 7 days; it creates no release and no
+  attestation. Locally, `make package` and `make binary` build the wheel and the executable
+  for the machine you are on.
+- **PyPI.** [`pypi.yml`](../.github/workflows/pypi.yml) uploads the release's wheel and sdist
+  when the release is published, through trusted publishing. It is off until
+  [`HUMAN_STEPS.md` §10](HUMAN_STEPS.md#10-releases-people-install-attestations-and-pypi) is done.
+- **A bad release file.** Files on a published release are never replaced and tags never
+  move: follow "Defective release" in `AGENTS.md` §5 and release the next patch version.

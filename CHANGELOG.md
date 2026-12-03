@@ -6,6 +6,60 @@ Release notes on GitHub are built from the matching section here.
 
 ## [Unreleased]
 
+Prepd can be installed without building from source (#108). Each release now carries the
+`prepd` client as one executable per system and as a wheel, with checksums and build
+attestations, and an installed copy works against the deployed service without configuration.
+
+### Changed
+- **`prepd` talks to the deployed agent service by default.** `PREPD_AGENT_URL` used to
+  default to `http://localhost:8100`; it now defaults to
+  `https://baskd-agent-2h3zmmmvma-ue.a.run.app`. For a local agent service set
+  `PREPD_AGENT_URL=http://localhost:8100` (or `--agent-url`). Sessions are stored per agent
+  URL, so a session saved for another URL is not used. `PREPD_API_URL` is unchanged.
+- **`prepd` is its own package** (`clients/prepd`, a uv workspace member; the sources moved
+  from `src/prepd`). It needs Python 3.10 or newer and `keyring`, nothing of the services.
+  `uv sync --locked` still installs the `prepd` command in a checkout. The `baskd` package and
+  the service image no longer contain the client or `keyring`.
+- `prepd --version` reports the `prepd` package's own version (`prepd.__version__`), which is
+  kept equal to the `baskd` version and the release tag.
+- A `v*` tag whose name does not match the package version gets no release: `release.yml`
+  fails before building.
+
+### Added
+- **Release files** (`.github/workflows/release.yml`): single-file executables for Linux
+  x86_64, macOS arm64 and x86_64, and Windows x86_64 (PyInstaller; each is started on a runner
+  of its kind), the `prepd` wheel and sdist, `SHA256SUMS`, and a GitHub build provenance
+  attestation for every file (`gh attestation verify <file> --repo samthropic/BASKD`). The
+  draft release's notes start with this file's section for the tag. The release stays a draft
+  until a teammate has verified a downloaded file (AGENTS.md §5).
+- README "Install prepd": which file to download per system, how to check it, what to do when
+  macOS or Windows holds back an unsigned executable, installing the wheel with `uv tool` or
+  `pipx`, and the first run. `docs/DEPLOYMENT.md` §7 describes the release files.
+- `pypi.yml`: uploads a published release's wheel and sdist to PyPI through trusted
+  publishing. Off until `docs/HUMAN_STEPS.md` §10 is done (`PYPI_PUBLISH` repository variable).
+- CI job `prepd package installs and runs alone`: builds the wheel, installs it without the
+  services on Python 3.10 and 3.12, and runs the CLI tests against it.
+- `make package` and `make binary`; a manual run of the release workflow rehearses every
+  build without creating a release.
+
+### Fixed
+- `prepd` no longer stops with `UnicodeEncodeError` when the output's encoding lacks "✓" or
+  "…" (a Windows code page, a `C` locale): such characters print as "?".
+
+### Setup and configuration
+- Development only: PyInstaller joins `uv.lock` as the `binary` dependency group of
+  `clients/prepd`; `uv sync` does not install it.
+- Repository admins: add the new CI check to branch protection; PyPI is optional
+  (`docs/HUMAN_STEPS.md` §5 and §10).
+
+### Known limitations
+- The executables are not signed with an Apple or Microsoft certificate; macOS and Windows
+  warn about a copy downloaded with a browser. No Linux ARM or Windows ARM executable, and the
+  Linux one needs glibc 2.35 or newer: use the wheel there.
+- Google's sign-in for Prepd is still in testing mode, so only addresses the team has added
+  can sign in.
+- `prepd` is not on PyPI yet.
+
 ## [0.5.0] - 2026-12-03
 
 HW3 Milestone 2, Levels 4 and 5 plus the background-run extra credit, live in prod since Dec 3.

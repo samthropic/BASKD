@@ -5,6 +5,8 @@
 #   integration  the real Google Calendar round trip; needs repository secrets and therefore
 #                runs only for pushes to main, same-repo PRs, or manual dispatch
 #   docker       proves the container image builds and serves /health
+#   package      proves the prepd client builds as its own package and runs installed alone,
+#                on the oldest Python it supports (release.yml builds the released files)
 #   infra        Terraform formatting, validation and offline plan tests (no credentials)
 #
 # Third-party actions are pinned to commit SHAs (the version is in the trailing comment).
@@ -138,6 +140,36 @@ jobs:
       - name: Container logs
         if: always()
         run: docker logs baskd || true
+
+  package:
+    name: prepd package installs and runs alone
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: true
+      - name: Build the prepd wheel and sdist
+        run: uv build --package prepd
+      - name: Install the wheel alone and run it (oldest supported Python, and ours)
+        run: |
+          set -euo pipefail
+          wheel=$(ls dist/prepd-*.whl)
+          for python in 3.10 3.12; do
+            version=$(uv tool run --isolated --python "$python" --from "$wheel" prepd --version)
+            echo "Python $python: $version"
+            test "$wheel" = "dist/prepd-${version#prepd }-py3-none-any.whl"
+          done
+          uv tool run --isolated --python 3.10 --from "$wheel" prepd --help > /dev/null
+      - name: CLI tests against the wheel on Python 3.10, without the services
+        # tests/prepd/test_cli_auth.py needs the agent service and runs in `checks`.
+        run: >-
+          uv run --isolated --no-project --python 3.10 --with dist/prepd-*.whl --with pytest
+          pytest tests/prepd/test_cli.py tests/prepd/test_packaging.py
+          --confcutdir=tests/prepd -p no:cacheprovider
 
   infra:
     name: Terraform fmt, validate, offline tests
