@@ -38,6 +38,7 @@ Earlier releases: `v0.1.0-alpha.1` (Milestone 1, Oct 7) and `v0.1.0-rc.1` (revie
 | [`docs/HUMAN_STEPS.md`](docs/HUMAN_STEPS.md) | Things only a human can do: Google Cloud project, service account key, sharing the test calendar, GitHub secrets, access/permissions |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Running it somewhere other than a laptop (Docker, Cloud Run), configuration and rollback |
 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | Operate the deployed service: five questions, failure runbook, cost, blast radius, signals → actions |
+| [`docs/READINESS.md`](docs/READINESS.md) | Prepd launch readiness (HW3 Level 5): launch scope and SLOs, load-test results, capacity, kill switches, rollback, agent runbook, rehearsals and the launch decision |
 | [`docs/SLO.md`](docs/SLO.md) | What we promise for `GET /events/{id}` (availability and latency SLOs), the burn-rate alert and the error budget policy |
 | [`docs/NEXT_STEPS.md`](docs/NEXT_STEPS.md) | Prioritised backlog after Milestone 1 (Levels 3+, extensions, process) |
 | [`docs/TEAM_AGREEMENT.md`](docs/TEAM_AGREEMENT.md) | How we work together (fill in and accept as a team) |
@@ -76,7 +77,8 @@ uv run uvicorn baskd.app:create_app --factory --reload
 
 Prepd turns "set up sprint planning next Tuesday at 10" into a calendar event, an agenda in
 cloud storage and a prep issue, **after you approve the exact changes**. Brief:
-[`docs/product/BRIEF.md`](docs/product/BRIEF.md); design: [DESIGN.md](DESIGN.md#hw3-milestone-2-prepd).
+[`docs/product/BRIEF.md`](docs/product/BRIEF.md); design: [DESIGN.md](DESIGN.md#hw3-milestone-2-prepd);
+launch readiness, load tests and the operator runbook: [`docs/READINESS.md`](docs/READINESS.md).
 
 **Try the deployed product** (no server to run): ask the team for a Prepd access key, then
 
@@ -88,8 +90,65 @@ uv run prepd ask "Set up a 30-minute retro next Friday at 2pm about launch feedb
 uv run prepd approve <proposal id>     # shows the exact changes first
 ```
 
-The deployed agent writes to the team's shared test accounts (Google Calendar, Dropbox,
-Trello); every user sees the same calendar (Level 4 is not done).
+Or hand a request off and come back to it (background runs, once enabled on the service):
+
+```bash
+uv run prepd ask --background "Prepare next Friday's retro"   # prints a task id; you can leave
+uv run prepd tasks                    # * marks tasks that need you or finished since you looked
+uv run prepd status <task id> --wait  # progress; waits until it needs you or finishes
+uv run prepd cancel <task id> --task
+```
+
+The deployed agent still writes to the team's shared test accounts (Google Calendar,
+Dropbox, Trello), so every user sees the same calendar. The code for per-user sign-in and
+connections (Level 4.1, next section) is merged but is switched on per deployment, and the
+deployed service stays in shared-account mode until the setup in
+[`docs/HUMAN_STEPS.md` §9](docs/HUMAN_STEPS.md#9-level-41-sign-in-and-per-user-connections)
+is done.
+
+### Getting started with your own accounts (Level 4.1)
+
+On a deployment with sign-in switched on (`BASKD_AUTH_MODE=user` on the API service), you need
+no key from the team: a Google account to sign in with, and your own Google Calendar, Dropbox
+and Trello accounts.
+
+```bash
+git clone https://github.com/samthropic/BASKD.git && cd BASKD && uv sync --locked
+export PREPD_AGENT_URL=<the agent service URL>
+
+uv run prepd login                 # opens your browser: sign in with Google
+uv run prepd connections           # shows what is connected and what to run next
+uv run prepd connect google        # browser: allow Prepd to see and edit calendar events
+uv run prepd connect dropbox       # browser: allow Prepd to read and write its files
+uv run prepd connect trello        # browser: click Allow, paste the token, pick a list
+uv run prepd ask "Set up a 30-minute retro next Friday at 2pm about launch feedback"
+uv run prepd approve <proposal id> # shows the exact changes; they land in YOUR accounts
+```
+
+Come back later and just run `prepd ask ...`: the session is kept in your operating system's
+credential store (Keychain, Credential Locker, Secret Service) for 30 days, or 14 days without
+use, and your connections renew themselves.
+
+| When you want to... | Run | What it does |
+| --- | --- | --- |
+| See who you are signed in as | `prepd whoami` | Account id, email, and which credential is in use |
+| Stop using this machine | `prepd logout` | Revokes the session **on the server**, then forgets it locally. Your account and connections stay |
+| End a lost laptop's session | `prepd logout --all` (list them: `prepd sessions`) | Revokes every session of your account, everywhere |
+| Stop Prepd using a provider | `prepd disconnect dropbox` | Deletes Prepd's stored access and revokes it at the provider. Your Prepd account and the other connections stay. Pending proposals stay pending and fail with `provider_not_connected` until you connect again |
+| Fix "needs attention" | `prepd connect <provider>` again | A connection needs attention when the provider revoked or expired Prepd's access (Trello tokens last 30 days). Reconnecting keeps your conversations and pending proposals |
+| Let a script act for you | `prepd token create --name ci --scope chat` | A personal access token, shown once. `chat` may talk and read proposals, `approve` may approve them. A token can never manage sessions, tokens or connections. `prepd token list`, `prepd token revoke <id>` |
+
+Things worth knowing: signing in with Google does **not** give Prepd your calendar; that is
+the separate `prepd connect google`, and it asks only for calendar events. Prepd never asks
+for a provider password. If you have no connection, Prepd says so and stops; it never uses
+the team's account or anyone else's. If you lose access to your Google account, recover it
+with Google: Prepd has no password of its own to reset. `prepd connect` listens on
+`127.0.0.1:8765` for the browser to come back; if that port is busy, close what uses it.
+`prepd prep` (the fixed workflow, sent straight to the API) only works against an API in
+shared-account mode. To remove your data, disconnect each provider and ask the team to delete
+the account (an operator step, see [DESIGN.md P9](DESIGN.md#p9-level-41-secure-the-service)).
+
+### Running it yourself
 
 Three pieces: the `prepd` CLI ([`src/prepd`](src/prepd/README.md)), the agent service
 (`src/baskd/agent`, a separate FastAPI app with its own database: PostgreSQL when deployed, SQLite locally), and the API service
@@ -119,24 +178,78 @@ uv run prepd prep --title ... --start ... --end ... --agenda ...   # no agent, n
 | `POST /v1/proposals/{id}/approve` `{"payload_hash"}` | Run that exact version once; returns the outcome per step |
 | `POST /v1/proposals/{id}/reject` | Reject it |
 | `POST /v1/conversations/{id}/cancel` | Stop the conversation: pending proposals become `cancelled`, an in-flight turn stops before its next action, and no new turns start. Changes already made stay; cancelling does not undo them (`prepd cancel <conversation id>`) |
+| `POST /v1/auth/login/start`, `/complete` | Google sign-in for the terminal client (authorization code + PKCE); `complete` returns the session token once |
+| `POST /v1/auth/logout`, `/logout-all`; `GET`/`DELETE /v1/auth/sessions[/{id}]`; `GET /v1/me` | End this session or all of them; list or revoke sessions; who am I |
+| `POST`/`GET /v1/tokens`, `DELETE /v1/tokens/{id}` | Personal access tokens: named, scoped (`chat`, `approve`), at most 90 days, shown once |
+| `GET /v1/connections`; `POST /v1/connections/{provider}/start`, `/complete`; `PATCH /v1/connections/trello`; `DELETE /v1/connections/{provider}` | The caller's own Google Calendar, Dropbox and Trello connections. Forwarded to the API service, which holds the tokens |
+| `POST /v1/tasks` `{"text", "conversation_id"?}` | Hand a turn off: `202` with a task id, at once. A worker runs it; the user can disconnect. Optional `Idempotency-Key` header: a repeat returns the same task (`prepd ask --background`) |
+| `POST /v1/tasks` `{"approve": {"proposal_id", "payload_hash"}}` | Run an approval in the background; same hash check as the approve route (`prepd approve --background`) |
+| `GET /v1/tasks` | Your recent tasks; `attention: true` marks those that need you or finished since you last read them (`prepd tasks`) |
+| `GET /v1/tasks/{id}` | `status` (`queued`, `running`, `needs_input`, `needs_approval`, `done`, `failed`, `cancelled`), `message`, progress `events`, the live `proposal` and its `expires_at` (`prepd status <id> [--wait]`) |
+| `POST /v1/tasks/{id}/cancel` | Queued: cancelled, nothing ran. Running turn: stops before its next model call or read, and any proposal it made is withdrawn. Running approval: the changes finish and stay. Waiting for approval: the proposal is withdrawn (`prepd cancel <id> --task`) |
 
-Every route but `/health` needs `Authorization: Bearer <access key>`; the service stores only
-SHA-256 hashes of keys. Errors use the envelope below with codes `unauthorized` (401),
-`not_found` (404, also for another user's ids), `proposal_changed`, `proposal_not_pending` and
-`conversation_cancelled` and `event_exists` (409), `model_unavailable`, `agent_disabled`,
-`writes_disabled` and `calendar_check_failed` (503).
+Every route but `/health` and the two sign-in routes needs `Authorization: Bearer
+<credential>`: a session from `prepd login`, a personal access token, or an operator key from
+`BASKD_AGENT_KEYS`. The service stores only SHA-256 hashes. Managing sessions, tokens and
+connections needs a session. Errors use the envelope below with codes `unauthorized` (401),
+`insufficient_scope`, `session_required`, `not_invited` (403),
+`not_found` (404, also for another user's ids), `proposal_changed`, `proposal_not_pending`,
+`conversation_cancelled`, `event_exists`, `provider_not_connected` and
+`provider_reconnect_required` (409), `payload_too_large` (413), `proposal_invalid` (422: the
+stored proposal no longer passes the checks below; it becomes `invalid` and never runs),
+`rate_limited` (429 with `Retry-After`), `token_budget_exceeded` (429: today's model allowance
+for the account is used; approvals and `prepd prep` still work), `oauth_state_mismatch` and
+`signin_failed` (400), `model_unavailable`, `agent_disabled`, `writes_disabled`,
+`calendar_check_failed` and `signin_not_configured` (503). Background runs (`/v1/tasks`,
+[DESIGN.md P12](DESIGN.md#p12-run-in-the-background-extra-credit)) take the same credentials
+and scopes, act only for the account that submitted them, and add `conversation_busy` and
+`idempotency_key_reused` (409), `too_many_tasks` (429) and `background_disabled` (503); a task
+that fails says why in `result.code` (`stopped`, `interrupted`, `outcome_uncertain`,
+`model_unavailable`, `token_budget_exceeded`, `credential_revoked`, ...).
+
+**What the agent will and will not do** (Level 4.2; design: [DESIGN.md P10](DESIGN.md#p10-containing-the-agent)).
+Prepd reads your calendar, proposes meeting prep, and asks when a request is unclear; it
+declines other jobs and says what it can do instead. Code, not the model, enforces the rest,
+whichever credential you sign in with (session, personal access token or operator key):
+nothing is written without your approval of the exact proposal; the agenda never gets
+images, HTML or links you did not type yourself (they are removed, and the proposal says so);
+other events from your calendar are not copied into the agenda or prep issue, which your team
+can see; terminal control characters are stripped from replies; event descriptions are never
+sent to the model.
 
 Agent settings (`BASKD_AGENT_*`): `KEYS`, `ANTHROPIC_API_KEY`, `MODEL` (default
 `claude-opus-5-5`, with server-side fallbacks on), `EFFORT`, `API_URL`, `API_AUDIENCE` (on Cloud
 Run: call the private API with an identity token), `DB_PATH`, `DATABASE_URL` (a
 `postgresql://` URL; wins over `DB_PATH`), `MAX_MODEL_CALLS` (6),
-`MAX_TOOL_CALLS` (8), `TIMEOUT_SECONDS` (90), `PROPOSAL_TTL_MINUTES` (30), `DISABLE_AGENT`
-(stop new model turns), `DISABLE_WRITES` (refuse approvals; nothing is written). Without
+`MAX_TOOL_CALLS` (8), `TIMEOUT_SECONDS` (90), `PROPOSAL_TTL_MINUTES` (30),
+`DAILY_TOKEN_BUDGET` (300 000 model tokens per account per UTC day), `DISABLE_AGENT`
+(stop new model turns), `DISABLE_WRITES` (refuse approvals; nothing is written). Level 4.1:
+`ASSERTION_PRIVATE_KEY` (signs the user assertion sent to the API; secret),
+`ASSERTION_TTL_SECONDS` (60), `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (sign-in),
+`OAUTH_REDIRECT_URI` (`http://127.0.0.1:8765/callback`), `SIGNUP_ALLOWLIST` (emails and
+`@domains`; empty: anyone Google lets through), `SESSION_DAYS` (30), `SESSION_IDLE_DAYS` (14),
+`TOKEN_MAX_DAYS` (90), `LOGIN_RATE_PER_MINUTE` (10, per client address),
+`REQUEST_RATE_PER_MINUTE` (120, per account), `MESSAGE_RATE_PER_MINUTE` (20, per account, the
+routes that call the model), `MAX_BODY_BYTES` (32768), `TRUST_FORWARDED_FOR` (only behind a
+proxy that appends the client address). Background runs: `BACKGROUND` (accept `/v1/tasks`
+and run the worker; off by default), `TASK_TIMEOUT_SECONDS` (240, a background turn's
+wall-clock limit), `TASK_LEASE_SECONDS` (120), `TASK_MAX_ATTEMPTS` (2, takeovers before a
+task that stored nothing fails), `MAX_ACTIVE_TASKS` (3 per account), `TASK_POLL_SECONDS` (2).
+Without
 `uv sync` activating the environment, run the CLI as `uv run prepd ...`.
 
-**Known limitations:** one shared developer account per vertical (every user's meetings land
-in the same calendar, Dropbox and Trello board; Level 4 is not done); the agent service runs one instance; no web interface; the model path is evaluated only when a model key is
-configured.
+**Security events.** Both services write one JSON line per security decision on the
+`baskd.security` logger: `{"event": "security", "action": "session.revoke", "outcome":
+"success", "actor": "acct_...", "credential": "sess_..."}`. `actor` is an account id or
+`anonymous`; `credential` is the *id* of a session or token. The line can only carry those
+fields plus `provider`, `reason`, `kind`, `target` and `count`: never a token, a key, an email
+body or provider text.
+
+**Known limitations:** the deployed service still uses one shared developer account per
+vertical until an operator switches user mode on (see above); the agent service runs one
+instance, and its rate limits are kept in that instance's memory; no web interface; the model
+path is evaluated only when a model key is configured; deleting an account is an operator
+step, not a command.
 
 ## The API
 
@@ -288,6 +401,13 @@ Calendar API contract, so a client can branch on them against any of the three s
 | `provider_unavailable` | 503 + `Retry-After: 5` | provider failure | A read or delete that timed out, hit a network error, a provider 5xx/429 or exhausted quota; a create or replace that never reached the provider or was rate-limited | Yes, after `Retry-After` (a repeated `DELETE` that already succeeded returns 404) |
 | `provider_error` | 502 | provider failure | A create or replace that timed out, lost its connection or got a provider 5xx, so it may or may not have been applied; any other unexpected provider response | Not blindly: the outcome is unknown, so a retried create may duplicate. Re-read (`GET`/list) first |
 | `internal_error` | 500 | bug | An unexpected exception in the service | No: report it with the `X-Request-ID` |
+| `unauthorized` | 401 | access denied | `user` mode only: no user assertion, or one that is expired, altered or not signed by the agent service | No: the agent service must send a fresh one |
+| `provider_not_connected` | 409 | access denied | `user` mode only: the acting user has not connected the provider(s) named in the message. Nothing else is used instead, and no workflow step has run | After `prepd connect <provider>` |
+| `provider_reconnect_required` | 409 | access denied | `user` mode only: the user's stored access was revoked or expired at the provider. On a workflow it comes with `failed_step` and `completed` | After `prepd connect <provider>` |
+| `session_required` | 403 | access denied | `/connections`: changing a connection with an access-token assertion | No: sign in |
+| `oauth_state_mismatch`, `oauth_exchange_failed`, `scope_not_granted`, `invalid_provider_token`, `invalid_list` | 400 | invalid input | `/connections`: the connect request was unknown, expired, reused or started by another session; the provider refused the code; calendar access was unticked; a bad Trello token or list. Nothing is stored | Start the connect again |
+| `connections_unavailable` | 501 | configuration | `/connections` on an API in shared-account mode, or a provider this deployment has no OAuth client for | No |
+| `payload_too_large` | 413 | invalid input | A request body above `BASKD_MAX_BODY_BYTES` | No: send less |
 
 A failed operation is never reported as a success, and a request rejected with 4xx before
 reaching the provider (422, cursor 400) has made no change.
@@ -362,16 +482,26 @@ working directory. `.env.example` documents each one.
 | `BASKD_WORKFLOW_ISSUES` | `memory` | HW3 workflow issue tracker: `team4` (Team 4's Trello package), `memory`, or `failing` |
 | `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REFRESH_TOKEN` | | Required with `team3` or `team1`; both packages read the same three. Not prefixed, and **not read from `.env`**: export them, or run with `uv run --env-file .env` |
 | `TRELLO_API_KEY`, `TRELLO_TOKEN`, `TRELLO_LIST_ID` | | Required with `team4`. Same rules as the Dropbox variables |
+| `BASKD_AUTH_MODE` | `shared` | `shared`: the one developer account per vertical configured above (tests, CI, the HW1 to HW3 clients). `user` (Level 4.1): every `/events`, `/workflows` and `/connections` request needs a user assertion and runs on that user's own connections; the shared credentials above are neither required nor loaded |
+| `BASKD_ASSERTION_PUBLIC_KEY` | | Required with `user`. PEM public key (EC P-256) of the agent service's signer; make the pair with `python -m baskd.identity <dir>`. Not a secret |
+| `BASKD_TOKEN_ENCRYPTION_KEYS` | | Required with `user`. Fernet key(s) that encrypt provider tokens at rest, comma separated, newest first (`python -c "from baskd.connections.vault import generate_key; print(generate_key())"`). A secret, kept apart from the database |
+| `BASKD_DATABASE_URL`, `BASKD_DB_PATH` | `baskd-connections.sqlite3` | Where `user` mode stores connections: a `postgresql://` URL (deployed) or a SQLite file |
+| `BASKD_GOOGLE_OAUTH_CLIENT_ID`, `BASKD_GOOGLE_OAUTH_CLIENT_SECRET` | | Google OAuth client (Web application) for connecting a user's Calendar |
+| `BASKD_DROPBOX_APP_KEY`, `BASKD_DROPBOX_APP_SECRET` | | Dropbox app for connecting a user's Dropbox |
+| `BASKD_TRELLO_API_KEY` | | Trello Power-Up API key users authorize (public by design) |
+| `BASKD_OAUTH_REDIRECT_URI` | `http://127.0.0.1:8765/callback` | The `prepd` client's loopback listener; registered exactly with Google and Dropbox. Never taken from a request |
+| `BASKD_MAX_BODY_BYTES` | `65536` | Largest request body (`413 payload_too_large` above it) |
 
 The service fails at startup with a readable message when `google` is selected but the
 calendar id or credentials are missing, and when another team's implementation is selected
 but its variables are not set. Switching storage from Team 3 to Team 1 is a change to
 `BASKD_WORKFLOW_STORAGE` and nothing else.
 
-> **Security note.** The API itself has **no authentication**: anyone who can reach the port
-> can edit the calendar the service is bound to. Milestone 1 runs it on `127.0.0.1` only.
-> Adding caller authentication is tracked in `docs/NEXT_STEPS.md`; do not expose the service
-> publicly before that lands.
+> **Security note.** In `shared` mode the API itself has **no authentication**: anyone who
+> can reach the port can edit the calendar the service is bound to. Run it on `127.0.0.1`, or
+> private behind Cloud Run IAM as deployed. In `user` mode it accepts a request only with a
+> user assertion signed by the agent service, and acts only on that user's connections; it
+> should still stay private, so that only the agent service can reach it at all.
 
 ## Design in one picture
 

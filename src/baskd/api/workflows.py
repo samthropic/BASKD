@@ -10,9 +10,17 @@ from __future__ import annotations
 from fastapi import APIRouter, Request, status
 from pydantic import BaseModel
 
+from baskd.api.dependencies import acting_user
 from baskd.api.errors import WorkflowErrorResponse
+from baskd.connections.service import STEP_PROVIDER
+from baskd.errors import ProviderAuthError
 from baskd.models import MeetingPrepInput
-from baskd.workflow.meeting_prep import MeetingPrep, MeetingPrepRequest, MeetingPrepResult
+from baskd.workflow.meeting_prep import (
+    MeetingPrep,
+    MeetingPrepRequest,
+    MeetingPrepResult,
+    WorkflowStepFailed,
+)
 
 router = APIRouter(prefix="/workflows", tags=["workflows"])
 
@@ -64,8 +72,10 @@ class MeetingPrepResponse(BaseModel):
         code: {"model": WorkflowErrorResponse}
         for code in (
             status.HTTP_400_BAD_REQUEST,
+            status.HTTP_401_UNAUTHORIZED,
             status.HTTP_403_FORBIDDEN,
             status.HTTP_404_NOT_FOUND,
+            status.HTTP_409_CONFLICT,
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             status.HTTP_502_BAD_GATEWAY,
             status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -73,17 +83,33 @@ class MeetingPrepResponse(BaseModel):
     },
 )
 def meeting_prep(body: MeetingPrepInput, request: Request) -> MeetingPrepResponse:
-    workflow: MeetingPrep = request.app.state.meeting_prep
-    request.state.provider_called = True
-    result = workflow.run(
-        MeetingPrepRequest(
-            title=body.title,
-            start=body.start,
-            end=body.end,
-            agenda=body.agenda,
-            event_id=body.event_id,
-        )
+    user = acting_user(request)
+    # In user mode the workflow is built from this user's three connections and nothing
+    # else; a missing one fails here, before any step runs.
+    workflow: MeetingPrep = (
+        request.app.state.meeting_prep
+        if user is None
+        else request.app.state.user_access.meeting_prep(user)
     )
+    request.state.provider_called = True
+    prep = MeetingPrepRequest(
+        title=body.title,
+        start=body.start,
+        end=body.end,
+        agenda=body.agenda,
+        event_id=body.event_id,
+    )
+    try:
+        result = workflow.run(prep)
+    except WorkflowStepFailed as failure:
+        if user is None or not isinstance(failure.error, ProviderAuthError):
+            raise
+        # The provider refused this user's token: say which connection to renew, and keep
+        # the record of the steps that did finish.
+        refused = request.app.state.user_access.refused(
+            user.account_id, STEP_PROVIDER[failure.step]
+        )
+        raise WorkflowStepFailed(failure.step, failure.completed, refused) from None
     return _response(result)
 
 

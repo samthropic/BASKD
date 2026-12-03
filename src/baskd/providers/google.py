@@ -138,6 +138,20 @@ class GoogleCalendarProvider:
             timeout_seconds=settings.google_timeout_seconds,
         )
 
+    @classmethod
+    def for_user(
+        cls, access_token: str, *, calendar_id: str = "primary", timeout_seconds: float = 10.0
+    ) -> GoogleCalendarProvider:
+        """The calendar of the user who owns ``access_token`` (their primary one by default).
+
+        The credentials carry the access token only. They cannot refresh themselves: when
+        Google rejects the token the call fails with ``ProviderAuthError`` and the connection
+        service, which holds the refresh token, decides what happens next.
+        """
+        from google.oauth2.credentials import Credentials
+
+        return cls(Credentials(token=access_token), calendar_id, timeout_seconds=timeout_seconds)
+
     # -- CalendarProvider ---------------------------------------------------------------
 
     def create_event(self, data: EventInput) -> Event:

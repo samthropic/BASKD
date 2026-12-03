@@ -195,3 +195,89 @@ run the script again; the service picks up the latest version on its next revisi
 - [ ] `uv run --env-file .env pytest -m integration tests/integration/test_meeting_prep_real.py`
       passes with `BASKD_PROVIDER=google`, `BASKD_WORKFLOW_STORAGE=team3`,
       `BASKD_WORKFLOW_ISSUES=team4` (then again with `team1`)
+
+---
+
+## 9. Level 4.1: sign-in and per-user connections
+
+Nothing here has been done yet. Until it is, the deployed services keep running in
+shared-account mode (`user_auth = false`), exactly as before. Do the steps in order; each
+value goes into the team password manager and Secret Manager, never into the repository, an
+issue, a PR or chat. One redirect URI is used everywhere: `http://127.0.0.1:8765/callback`
+(the `prepd` client listens there while a browser step runs).
+
+**9.1 Google OAuth client (sign-in and Calendar).** In the Google Cloud console of the
+`baskd-calendar` project:
+
+1. *APIs & Services → OAuth consent screen*: user type **External**, publishing status
+   **Testing**. App name "Prepd", support email a team address. Scopes: `openid`, `email`,
+   and `https://www.googleapis.com/auth/calendar.events` (a sensitive scope: in Testing only
+   listed test users can grant it, and refresh tokens expire after 7 days. Publishing the app
+   removes both limits but needs Google's verification).
+2. **Add test users**: every teammate, and every member of the course staff who will review
+   (their Google addresses). Someone not on this list sees "access blocked" at sign-in.
+3. *Credentials → Create credentials → OAuth client ID*: type **Web application**, authorized
+   redirect URI `http://127.0.0.1:8765/callback`. Copy the client id and client secret.
+
+**9.2 Dropbox app.** In the [Dropbox App Console](https://www.dropbox.com/developers/apps):
+create an app with **Scoped access** and, if you can, **App folder** access (Prepd then sees
+only its own folder). Permissions: `account_info.read`, `files.metadata.read`,
+`files.content.read`, `files.content.write`. Redirect URI
+`http://127.0.0.1:8765/callback`. Copy the app key and app secret. While the app is in
+development status only 50 users can link it; apply for production before a wider audience.
+
+**9.3 Trello key.** In the [Trello Power-Up admin](https://trello.com/power-ups/admin): create
+a Power-Up (or reuse the HW3 one), open **API key**, copy the key. It is not a secret. Users
+authorize it themselves in `prepd connect trello`; no shared token is involved.
+
+**9.4 Keys the services need.**
+
+```bash
+uv run python -m baskd.identity secrets/assertion      # writes a private and a public PEM
+uv run python -c "from baskd.connections.vault import generate_key; print(generate_key())"
+```
+
+The first command's private key is for the agent service only, the public key for the API
+service. The second prints the token-encryption key (API service only). `secrets/` is
+git-ignored. Losing the encryption key means every user reconnects; leaking it together with
+a database copy exposes provider tokens, so store it only in Secret Manager and the password
+manager.
+
+**9.5 Secret Manager and the connection database** (after `terraform apply` has created the
+empty secrets; names for `prod`, staging adds `-staging` after `baskd`):
+
+```bash
+gcloud secrets versions add baskd-assertion-private-key --data-file=secrets/assertion/assertion-private.pem
+printf %s '<fernet key>'           | gcloud secrets versions add baskd-token-encryption-keys --data-file=-
+printf %s '<google client secret>' | gcloud secrets versions add baskd-google-oauth-client-secret --data-file=-
+printf %s '<dropbox app secret>'   | gcloud secrets versions add baskd-dropbox-app-secret --data-file=-
+gcloud sql users set-password baskd_api --instance=baskd-agent --prompt-for-password
+printf %s 'postgresql://baskd_api:<password>@/connections?host=/cloudsql/<connection name>' \
+  | gcloud secrets versions add baskd-connections-database-url --data-file=-
+```
+
+**9.6 Switch it on.** In the Terraform variables: `user_auth = true`, `agent_database =
+true`, `assertion_public_key` (contents of `assertion-public.pem`), `google_oauth_client_id`,
+`dropbox_app_key`, `trello_api_key`, and optionally `signup_allowlist`. Apply to **staging**
+first. From then on the API no longer receives the shared Dropbox and Trello credentials, and
+`prepd prep` and the old demo script (which call the API directly) stop working against that
+environment.
+
+**9.7 Check it as an outsider would.** Someone outside the team follows README "Getting
+started with your own accounts": `prepd login`, the three `prepd connect` commands, one
+`prepd ask` + `prepd approve`, then a day later `prepd ask` again without setup, and `prepd
+disconnect dropbox`. Fix every confusing step in the README.
+
+**If something leaks:** the Google client secret or Dropbox app secret: regenerate it in the
+provider console and add a new secret version. The assertion private key: make a new pair,
+update both the secret and `assertion_public_key`, apply. The encryption key: add a new key
+*in front* of the old one (`new,old`), then drop the old one after every user has
+reconnected or the rows have been re-encrypted.
+
+- [ ] Google consent screen in Testing, with teammates and course staff as test users
+- [ ] Google OAuth client (Web application) with the loopback redirect URI
+- [ ] Dropbox app with the four permissions and the redirect URI
+- [ ] Trello API key
+- [ ] Assertion key pair and token-encryption key generated; all five secrets have a version
+- [ ] `user_auth = true` applied to staging, then prod
+- [ ] An outsider completed the getting-started page end to end

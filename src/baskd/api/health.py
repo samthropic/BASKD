@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from baskd import __version__
-from baskd.api.dependencies import Provider
+from baskd.api.dependencies import ServiceProvider as Provider
 from baskd.errors import CalendarError
 
 router = APIRouter(tags=["health"])

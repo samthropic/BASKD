@@ -14,7 +14,6 @@ placeholders and portable syntax only (``ON CONFLICT DO NOTHING``, ``COALESCE``)
 from __future__ import annotations
 
 import json
-import sqlite3
 import threading
 import uuid
 from collections.abc import Iterator, Sequence
@@ -24,6 +23,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from baskd.agent.model import Message
+from baskd.sqldb import Connection as _Connection
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -61,53 +61,10 @@ class Proposal:
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
-class _Connection:
-    """One autocommit connection to SQLite or PostgreSQL behind the same small interface.
-
-    Callers hold ``Store._lock``; this class does no locking of its own. A PostgreSQL
-    connection that broke (Cloud SQL restarts, idle timeouts) is reopened before the next
-    statement; a statement that fails mid-flight is not retried.
-    """
-
-    def __init__(self, location: str) -> None:
-        self._location = location
-        self.postgres = location.startswith(("postgresql://", "postgres://"))
-        self._conn: Any = None
-        self._open()
-
-    def _open(self) -> None:
-        if self.postgres:
-            import psycopg  # only the deployed service needs the driver
-
-            self._conn = psycopg.connect(self._location, autocommit=True)
-        else:
-            self._conn = sqlite3.connect(
-                self._location, check_same_thread=False, isolation_level=None
-            )
-
-    def _sql(self, sql: str) -> str:
-        return sql.replace("?", "%s") if self.postgres else sql
-
-    def _ready(self) -> Any:
-        if self.postgres and (self._conn.closed or self._conn.broken):
-            self._open()
-        return self._conn
-
-    def execute(self, sql: str, params: Sequence[Any] = ()) -> Any:
-        return self._ready().execute(self._sql(sql), tuple(params))
-
-    def executemany(self, sql: str, rows: Sequence[Sequence[Any]]) -> None:
-        conn = self._ready()
-        if self.postgres:
-            with conn.cursor() as cur:
-                cur.executemany(self._sql(sql), rows)
-        else:
-            conn.executemany(sql, rows)
-
-
 class Store:
     def __init__(self, location: str = ":memory:") -> None:
         """``location``: a ``postgresql://`` URL, a SQLite file path, or ``:memory:``."""
+        self.location = location
         self._db = _Connection(location)
         self._lock = threading.Lock()
         with self._lock:
@@ -296,6 +253,19 @@ class Store:
             user_id,
         )
         return [json.loads(r[0]) for r in rows]
+
+    def tokens_since(self, user_id: str, since: datetime) -> int:
+        """Model tokens (input + output) this user's turns used since ``since`` (UTC)."""
+        rows = self._all(
+            "SELECT record FROM runs WHERE user_id = ? AND created_at >= ?",
+            user_id,
+            since.astimezone(UTC).isoformat(),
+        )
+        total = 0
+        for (record,) in rows:
+            body = json.loads(record)
+            total += int(body.get("input_tokens", 0)) + int(body.get("output_tokens", 0))
+        return total
 
     # Helpers -----------------------------------------------------------------------------
 

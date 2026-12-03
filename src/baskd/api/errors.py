@@ -27,11 +27,17 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from baskd.api.request_log import REQUEST_ID_HEADER, log_failure, request_id_of
 from baskd.errors import (
     CalendarError,
+    CallerNotAuthenticated,
+    ConnectFlowRejected,
+    ConnectionsUnavailable,
     EventNotFound,
     InvalidRequest,
     ProviderAuthError,
     ProviderError,
+    ProviderNotConnected,
+    ProviderReconnectRequired,
     ProviderUnavailable,
+    SessionRequired,
 )
 from baskd.workflow.meeting_prep import WorkflowStepFailed
 
@@ -42,6 +48,13 @@ STATUS_BY_ERROR: dict[type[CalendarError], int] = {
     ProviderUnavailable: status.HTTP_503_SERVICE_UNAVAILABLE,
     ProviderAuthError: status.HTTP_403_FORBIDDEN,
     ProviderError: status.HTTP_502_BAD_GATEWAY,
+    CallerNotAuthenticated: status.HTTP_401_UNAUTHORIZED,
+    SessionRequired: status.HTTP_403_FORBIDDEN,
+    # Not 403: the caller is allowed; their account is just not linked (or no longer is).
+    ProviderNotConnected: status.HTTP_409_CONFLICT,
+    ProviderReconnectRequired: status.HTTP_409_CONFLICT,
+    ConnectFlowRejected: status.HTTP_400_BAD_REQUEST,
+    ConnectionsUnavailable: status.HTTP_501_NOT_IMPLEMENTED,
     CalendarError: status.HTTP_500_INTERNAL_SERVER_ERROR,
 }
 

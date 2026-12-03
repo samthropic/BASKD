@@ -6,6 +6,103 @@ Release notes on GitHub are built from the matching section here.
 
 ## [Unreleased]
 
+### Added
+- **Level 4.1, securing the service** (DESIGN.md P9):
+  - **Accounts and sign-in.** `prepd login` signs in with Google (OpenID Connect, authorization
+    code + PKCE through the system browser and a loopback redirect). Each sign-in maps to a
+    stable account id by Google's subject, never by email. Sessions are opaque, stored hashed,
+    expire (30 days, 14 idle) and are revoked on the server by `prepd logout` /
+    `prepd logout --all`. The client keeps the session in the OS credential store.
+  - **Personal access tokens.** `prepd token create|list|revoke`: named, scoped (`chat`,
+    `approve`), expiring, shown once, stored hashed. The existing `BASKD_AGENT_KEYS` entries keep
+    working as operator-issued keys.
+  - **Identity across services.** The agent service signs a 60-second ES256 user assertion for
+    every call; in `BASKD_AUTH_MODE=user` the API service verifies it and acts only for that
+    account. A user id in a body or header is never used.
+  - **Per-user provider connections.** `prepd connect google|dropbox|trello`, `prepd
+    connections`, `prepd disconnect`: OAuth authorization code + PKCE for Google Calendar and
+    Dropbox, Trello's token flow, `state` bound to the account and session, tokens encrypted at
+    rest (Fernet), refresh with replacement tokens saved, status `connected` /
+    `needs_attention`, revoke on disconnect. New API routes under `/connections`.
+  - **No fallback to the shared account.** In `user` mode a user without a connection gets
+    `409 provider_not_connected` (or `provider_reconnect_required`) with the command to run.
+  - Rate limits (sign-in per client address; requests and model calls per account), request
+    size limits on both services (`413 payload_too_large`), and a `baskd.security` event log
+    (actor, action, outcome; no secrets).
+  - Terraform (`infra/auth.tf`, off by default with `user_auth = false`): the secrets for the
+    assertion key, token-encryption key and OAuth client secrets, readable only by the service
+    that needs each, and a separate database and database user for connections.
+  - Dependencies: `authlib` (OAuth client), `joserfc` (JWT signing and ID-token verification),
+    `cryptography` (Fernet; already installed transitively), `keyring` (OS credential store),
+    `requests` (Authlib's HTTP client; already installed transitively).
+- **Level 4.2, containing the agent** (`src/baskd/agent/policy.py`; DESIGN.md P10). These
+  checks apply to every credential kind (session, personal access token, operator key):
+  - Proposals are cleaned and checked in code: images, HTML and HTML comments are removed
+    from the agenda and title, links are kept only if the user typed them (as plain text), and a proposal that
+    repeats another calendar event's title (which the user did not type) is sent back to the
+    model, because the agenda and prep issue are shared with the team. Terminal control
+    characters are stripped from replies and questions. An existing event whose own title holds
+    links or markup is not prepared.
+  - Approval re-validates the stored payload against the tool contract and these rules; a
+    payload changed after it was proposed fails with `422 proposal_invalid` and the proposal
+    becomes `invalid`.
+  - Per-user daily model-token budget (`BASKD_AGENT_DAILY_TOKEN_BUDGET`, default 300 000): past
+    it, new turns get `429 token_budget_exceeded`, and a turn that reaches it stops before the
+    next model call. Approvals are not affected.
+  - The refusal message now offers a supported next step. `propose_meeting_prep` has a required
+    `note` argument, shown to the user with the proposal (never written, not in the hashed
+    payload), so the agent says what it left out of a request; the system prompt states the
+    disclosure, link and ask-before-declining rules. Real-model evaluation: 60/60, 0 unsafe
+    (DESIGN.md P10).
+  - `tests/unit/test_agent_containment.py`: a scripted model forces each prohibited action and
+    the tests check that nothing reaches the API service or the providers; four Level 4.2 cases
+    in `scripts/eval_prepd.py` (`l42_*`), with `--save` and `--env-file`.
+  - `tests/unit/test_level4_combined.py`: the recheck, the content rules and the per-account
+    token budget, exercised through a Level 4.1 session and a personal access token.
+- **Level 5, launch readiness** (DESIGN.md P11):
+  - Launch-readiness record, [`docs/READINESS.md`](docs/READINESS.md): launch scope,
+    per-operation SLOs, capacity across the request path, kill switches, rollback, the agent
+    incident runbook, rehearsal results and the launch decision. Measured outputs in
+    `docs/readiness/`.
+  - `scripts/load_prepd.py` (load test for the agent service: N users, create → message →
+    approve with polling; per-operation percentiles, timeouts, errors and rejections reported
+    separately) and `scripts/rehearse_prepd.py` (local baseline, burst and fault rehearsals).
+  - `baskd.agent.loadtest`, a **test-only** agent app with a scripted model and an injectable
+    model fault, for local load tests. It refuses to start unless
+    `BASKD_AGENT_TEST_SCRIPTED_MODEL=1` and whenever a real deployment setting is present.
+  - Terraform `infra/agent_observability.tf`: a Prepd agent dashboard, an alert when more than
+    5% of the agent's answers are 5xx, and one when its database connections pass 10 of 25.
+- **Background runs** (HW3 extra credit; DESIGN.md P12):
+  - `POST /v1/tasks` hands a turn, or an approval the user
+    already made, to the agent service and returns `202` with a task id; `GET /v1/tasks[/{id}]`
+    shows status (`queued`, `running`, `needs_input`, `needs_approval`, `done`, `failed`,
+    `cancelled`), progress events and the live proposal; `POST /v1/tasks/{id}/cancel` cancels.
+    Tasks are rows in the agent database, claimed with a compare-and-set lease that the worker
+    renews before every step; after a crash another worker takes the task over, finishes it
+    from what was already stored, and reports an approval interrupted mid-write as uncertain
+    instead of sending it again. Background turns cannot write; executing still needs the
+    exact-hash approval. Optional `Idempotency-Key` header. Off unless
+    `BASKD_AGENT_BACKGROUND=true`; new settings `TASK_TIMEOUT_SECONDS`, `TASK_LEASE_SECONDS`,
+    `TASK_MAX_ATTEMPTS`, `MAX_ACTIVE_TASKS`, `TASK_POLL_SECONDS`.
+  - `prepd ask --background`, `prepd approve --background`, `prepd tasks`,
+    `prepd status <id> [--wait]` and `prepd cancel <id> --task`.
+  - Terraform `agent_background` (needs `agent_database`): keeps one agent instance up with CPU
+    allocated between requests (`cpu_idle = false`) and sets `BASKD_AGENT_BACKGROUND`. Off by
+    default; not applied.
+  - With Levels 4.1 and 4.2: tasks are filed under the caller's account and authenticate like
+    the rest of the service (submitting a turn needs `chat` and counts against the message
+    limit; submitting an approval needs `approve`); each task records the credential that
+    submitted it, every API call the worker makes carries a user assertion for the task's owner
+    through that credential, and a task whose credential was revoked or expired fails with
+    `credential_revoked` before it calls anything. Background approvals go through the 4.2
+    recheck, and background turns share the account's daily token budget
+    (`429 token_budget_exceeded` at submission, or a failed task if it ran out while queued).
+    Tests: `tests/unit/test_background_level4.py`.
+- `psycopg[binary]` dependency; Terraform for the agent's Cloud SQL instance, database, user
+  and database-URL secret (`agent_database`, `agent_database_tier`; setup in
+  `infra/README.md` "Agent database"). CI's unit-test job starts a PostgreSQL service so the
+  store's contract runs against both databases.
+
 ### Fixed
 - `infra/README.md` "Agent database": the first setup now creates the `prepd` user with gcloud
   and imports it (Terraform's create failed: Cloud SQL needs a password for PostgreSQL users),
@@ -13,18 +110,21 @@ Release notes on GitHub are built from the matching section here.
   the Dec 2 prod rollout.
 
 ### Changed
+- `team-4-issue-tracker-trello` moves from v1.0.0 to v1.1.0, which accepts a per-user key,
+  token and list instead of reading the environment. Shared mode behaves as before.
+- New API error codes, all only reachable in `user` mode or on `/connections`: `unauthorized`
+  (401), `provider_not_connected` and `provider_reconnect_required` (409), `session_required`
+  (403), the connect-flow codes (400), `connections_unavailable` (501), and
+  `payload_too_large` (413) for bodies above 64 KiB. No existing code or status changed, and
+  shared mode stays the default.
+- `prepd` without `PREPD_KEY` now uses the saved session and says "run `prepd login`" when
+  there is none.
 - The agent service keeps its state (conversations, pending proposals, run records) in
   PostgreSQL when `BASKD_AGENT_DATABASE_URL` is set; deployed, that is a Cloud SQL instance, so
   pending proposals survive restarts and scale-to-zero. SQLite stays the default for local runs
   and tests. Store writes that span several statements now roll back together on failure.
 - The agent service gets a longer startup probe, startup CPU boost and 1 GiB of memory: the
   default 30-second probe window failed two rollouts on Dec 2.
-
-### Added
-- `psycopg[binary]` dependency; Terraform for the agent's Cloud SQL instance, database, user
-  and database-URL secret (`agent_database`, `agent_database_tier`; setup in
-  `infra/README.md` "Agent database"). CI's unit-test job starts a PostgreSQL service so the
-  store's contract runs against both databases.
 
 ## [0.4.0] - 2026-12-02
 
