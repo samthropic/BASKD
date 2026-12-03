@@ -2,7 +2,7 @@
 # documented in README.md, so Windows users (or anyone without `make`) can run those directly.
 
 .DEFAULT_GOAL := help
-.PHONY: help install run run-memory test test-integration cov lint fmt typecheck check demo clean
+.PHONY: help install run run-memory test test-integration cov lint fmt typecheck check demo package binary clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -40,6 +40,13 @@ check: lint typecheck test ## Everything CI runs
 
 demo: ## Exercise the create -> get -> list -> update -> delete workflow against a running server
 	uv run python scripts/demo.py
+
+package: ## Build the prepd wheel and sdist into dist/ (the files a release attaches)
+	uv build --package prepd
+
+binary: ## Build the single-file prepd executable for this machine into dist/ (PyInstaller)
+	uv run --locked --isolated --package prepd --group binary --no-editable \
+		pyinstaller --clean --noconfirm clients/prepd/prepd.spec
 
 clean: ## Remove caches and build artifacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage coverage.xml dist build

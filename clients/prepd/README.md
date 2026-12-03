@@ -14,7 +14,26 @@ what they answer:
 The CLI holds no product rules. Validation, approval and execution happen in the services,
 so a client that skips `prepd` gets the same checks.
 
-## Getting started
+## Install
+
+`prepd` is its own package: it needs Python 3.10 or newer and one dependency (`keyring`), and
+nothing of the services. Each [GitHub Release](https://github.com/samthropic/BASKD/releases/latest)
+carries it as a single-file executable for Linux, macOS and Windows (no Python needed) and as
+a wheel, with `SHA256SUMS` and build attestations to check a download. The steps for each
+system are in the repository README,
+["Install prepd"](https://github.com/samthropic/BASKD#install-prepd). With Python:
+
+```bash
+uv tool install https://github.com/samthropic/BASKD/releases/download/v0.5.1/prepd-0.5.1-py3-none-any.whl
+# or: pipx install <the same URL>
+prepd --version
+```
+
+An installed `prepd` talks to the deployed agent service, so the first run is `prepd login`,
+`prepd connect google|dropbox|trello`, `prepd ask "..."`, `prepd approve <proposal id>`
+(see "Your account" below).
+
+## From a checkout, against local services
 
 ```bash
 uv sync --locked          # installs the `prepd` command into the project's environment
@@ -52,11 +71,13 @@ NEXT STEP: retry in a few seconds. Resume with:
 
 ## Talking to the agent
 
-Ask the team for an access key, then:
+Against the deployed service, sign in (`prepd login`) and skip the two exports. Against a
+local agent service (repository README, "Running it yourself"), make an access key with
+`python -m baskd.agent.keys`, then:
 
 ```bash
 export PREPD_KEY=<your key>
-export PREPD_AGENT_URL=http://localhost:8100      # or the deployed agent service
+export PREPD_AGENT_URL=http://localhost:8100      # without it, prepd uses the deployed service
 
 uv run prepd ask "Schedule a 30-minute sync with Team 5 next Tuesday at 3pm and prep it"
 # conversation: c1…
@@ -83,7 +104,8 @@ manage your own provider accounts; `prepd whoami`, `prepd sessions` and
 `prepd token create|list|revoke` cover the rest. The browser steps come back to
 `127.0.0.1:8765` on your machine. The full walk-through is in the repository README,
 "Getting started with your own accounts". These commands need a deployment with sign-in
-switched on.
+switched on, which the deployed service is. A session belongs to one agent URL: after
+changing `PREPD_AGENT_URL`, sign in there too.
 
 ## Handing work off
 
@@ -115,8 +137,8 @@ it over; a change whose result became unknown is reported, never sent twice.
 
 | Setting | Flag | Default |
 | --- | --- | --- |
-| `PREPD_API_URL` | `--api-url` | `http://localhost:8000` |
-| `PREPD_AGENT_URL` | `--agent-url` | `http://localhost:8100` |
+| `PREPD_API_URL` | `--api-url` | `http://localhost:8000`. Only `prepd prep` calls the API, and only a local or shared-account API accepts it |
+| `PREPD_AGENT_URL` | `--agent-url` | `https://baskd-agent-2h3zmmmvma-ue.a.run.app`, the deployed agent service. For a local stack: `http://localhost:8100` |
 | `PREPD_KEY` | `--key` | none. A personal access token for scripts; without it the session saved by `prepd login` is used |
 | `PREPD_CREDENTIALS_FILE` | | none. Keep the session in this file (owner-readable only) instead of the OS credential store, for machines without one |
 | `PREPD_API_TOKEN` | `--api-token` | none; a bearer token for a private API (`gcloud auth print-identity-token`) |
@@ -124,6 +146,9 @@ it over; a change whose result became unknown is reported, never sent twice.
 Exit codes: `0` done, `1` the service reported an error (for `prepd status`: also a task that
 failed or was cancelled), `2` usage error, `3` a service could not be reached.
 
-## Tests
+## Tests and builds
 
 `uv run pytest tests/prepd` runs the CLI against a fake transport: no network, no services.
+`make package` builds the wheel and sdist into `dist/`, and `make binary` the single-file
+executable for the machine you are on (`prepd.spec`, PyInstaller). The released files are
+built by `.github/workflows/release.yml`. The version lives in `src/prepd/__init__.py`.
