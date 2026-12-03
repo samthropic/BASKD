@@ -6,6 +6,26 @@ Release notes on GitHub are built from the matching section here.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+HW3 Milestone 2, Levels 4 and 5 plus the background-run extra credit, live in prod since Dec 3.
+**Level 4.1:** people sign in to Prepd with Google, and each person's requests run on their own
+Calendar, Dropbox and Trello, connected with `prepd connect`. There is no shared account to fall
+back to. **Level 4.2:** a policy layer contains what the agent can do. **Level 5:** a
+launch-readiness record (`docs/READINESS.md`) with SLOs, local and deployed load tests, a
+rehearsed rollback, alerts and a runbook. **Background runs:** built and tested; switched off
+in prod.
+
+### Breaking changes
+- **Prod runs in sign-in mode (`BASKD_AUTH_MODE=user`).** Hand-issued Prepd access keys (`PREPD_KEY`)
+  no longer act for the shared team account. Users run `prepd login` and connect their own
+  accounts (README "Getting started with your own accounts"). Personal access tokens
+  (`prepd token create`) replace keys for scripts.
+- In `user` mode every `/events`, `/workflows` and `/connections` request needs a user assertion
+  signed by the agent service (`401 unauthorized` without one). So `prepd prep`, `make demo`
+  and direct API calls with only an identity token no longer work against prod. A deployment
+  in `shared` mode (the default) behaves as in v0.4.0.
+
 ### Added
 - First load test against the deployed agent and a rollback drill under load, Dec 3
   (`docs/READINESS.md` §2.4 and §4.2): 15 of 15 tasks correct, first reply p95 9.1 s. Rolling
@@ -141,6 +161,33 @@ Release notes on GitHub are built from the matching section here.
   and tests. Store writes that span several statements now roll back together on failure.
 - The agent service gets a longer startup probe, startup CPU boost and 1 GiB of memory: the
   default 30-second probe window failed two rollouts on Dec 2.
+
+### Setup and configuration
+- Sign-in mode needs a Google OAuth client and consent screen, a Dropbox app with additional
+  users enabled, a Trello API key, an assertion key pair, a token-encryption key and the
+  `connections` database. `docs/HUMAN_STEPS.md` §9 gives every step and the order it was done
+  in prod. Turn it on with `user_auth = true` in `prod.tfvars`.
+- The agent's state is in Cloud SQL (`agent_database = true`; `infra/README.md` "Agent
+  database"). Background runs need `agent_background = true` and keep one instance running.
+
+### Known limitations
+- **Background runs are off in prod** (`agent_background = false`): they need an always-on
+  instance (DESIGN.md P12). Creating a task answers `503 background_disabled` and asks you to run the request in the
+  foreground.
+- The Google OAuth app is in Testing: only the addresses on its test-user list (100 at most)
+  can sign in, and Google shows an "unverified app" warning first.
+- In sign-in mode the deploy smoke check only proves that the API refuses unsigned requests.
+  The calendar round trip is covered by the deployed agent run (`docs/READINESS.md` §2.4), not
+  by the release gate.
+- Not done from `docs/READINESS.md`:
+  - an alert test page received and cleared;
+  - the Cloud SQL restore drill;
+  - releasing stuck `executing` proposals at startup;
+  - per-operation agent latency in Monitoring.
+- The deployed load test is small (15 tasks, one turn at a time), so it says nothing about the
+  10-request concurrency limit.
+
+Pull requests: #95, #101, #102, #103, #104, #105, #106.
 
 ## [0.4.0] - 2026-12-02
 
@@ -437,7 +484,8 @@ First working version (spec Levels 1–2, Milestone 1). Tag `v0.1.0-alpha.1`, co
   turned an all-day event into a timed one, and a series failed with Google's own "Missing
   time zone definition" error. Single occurrences of a recurring event can still be replaced.
 
-[Unreleased]: https://github.com/samthropic/BASKD/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/samthropic/BASKD/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/samthropic/BASKD/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/samthropic/BASKD/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/samthropic/BASKD/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/samthropic/BASKD/compare/v0.1.0...v0.2.0
