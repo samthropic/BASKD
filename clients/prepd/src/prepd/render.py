@@ -173,7 +173,9 @@ def reply(body: JsonObject) -> list[str]:
                 f"Approve: prepd approve {proposal.get('id')}   "
                 f"Reject: prepd reject {proposal.get('id')}"
             )
-    if status == "needs_input":
+    if status in ("needs_input", "answered"):
+        # An answer can end with a follow-up question too; without the id the next ask
+        # starts a new conversation and loses the context (Team 4's launch feedback, #116).
         lines.append(f'Reply with: prepd ask "..." --conversation {body.get("conversation_id")}')
     if status == "stopped":
         lines.append("Stopped. Nothing was changed.")

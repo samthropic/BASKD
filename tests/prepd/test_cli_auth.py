@@ -105,6 +105,7 @@ class TestEndToEnd:
 
         code, out, _ = run(["login"], via, creds, authorize=browser_for(stack))
         assert code == 0 and "Signed in as alice@example.test" in out
+        assert out.startswith(f"Contacting {AGENT}")  # not silent while the service wakes
         token = creds.tokens[AGENT]
         assert token.startswith("prepd_s_") and token not in out
 

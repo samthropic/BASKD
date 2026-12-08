@@ -55,6 +55,7 @@ DEFAULT_AGENT_URL = "https://baskd-agent-2h3zmmmvma-ue.a.run.app"
 PROVIDERS = ("google", "dropbox", "trello")
 
 EXIT_OK, EXIT_SERVICE_ERROR, EXIT_USAGE, EXIT_UNREACHABLE = 0, 1, 2, 3
+EXIT_INTERRUPTED = 130  # the shell convention for a command stopped with Ctrl+C
 
 
 class UsageError(Exception):
@@ -204,6 +205,10 @@ def main(
     except ConnectionFailed as error:
         print(f"prepd: {error}", file=err)
         return EXIT_UNREACHABLE
+    except KeyboardInterrupt:
+        # Ctrl+C is a normal way to stop waiting: no traceback (Team 4's launch feedback, #116).
+        print("\nprepd: stopped.", file=err)
+        return EXIT_INTERRUPTED
 
 
 class _Cli:
@@ -465,6 +470,9 @@ class _Cli:
 
     def login(self) -> int:
         verifier, challenge = pkce_pair()
+        # The service scales to zero, so the first request after a quiet spell can take a
+        # while; say so instead of looking hung (Team 4's launch feedback, #116).
+        self._out([f"Contacting {self.agent_url} (can take up to a minute if it was idle)..."])
         status, started = self._agent(
             "POST", "/v1/auth/login/start", {}, {"code_challenge": challenge}
         )
