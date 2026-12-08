@@ -15,12 +15,13 @@ and the [discovery notes](DISCOVERY.md).
 ## 1. Feedback we gave other teams
 
 Handout §6.3: two other teams' products, tried as a user, issues labelled `launch-feedback`.
+Neither repository has that label, so each issue's title starts with `[launch-feedback]`.
 
 | Product | Tried by | Issues filed |
 | --- | --- | --- |
 | Team 5, Kickoff | Arda (Dec 8) | [OSPSD-Team-5#83](https://github.com/OSPSD-Team-5/OSPSD-Team-5/issues/83): signed-in drafting loops on "Agent needs one quick detail"; demo workspace praised |
-| Team 4 | TODO | TODO: links |
-| Team 2, Kickoff Handoff | TODO | TODO: links |
+| Team 4, Focus Day | Not tried: a terminal app needing a shared group Google account and a class Trello board invite | n/a |
+| Team 2, Kickoff Handoff | Arda (Dec 8) | [OSPSD-Team-2#137](https://github.com/Airbus-A330/OSPSD-Team-2/issues/137): the assistant forgets earlier answers, so a kickoff never reaches a proposal; sign-in and setup page praised |
 
 ## 2. Feedback we received, and what we did with it
 
