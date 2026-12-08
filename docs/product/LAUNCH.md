@@ -25,15 +25,23 @@ We tried three. None of the repositories has that label, so each issue's title s
 
 ## 2. Feedback we received, and what we did with it
 
-Nobody filed an issue on `samthropic/BASKD` during launch week. Everything below came from
-the course staff's reply to our launch post, or from our own check of the launch path as a new
-user on December 8. Each one is tracked as a `launch-feedback` issue.
+Until the evening of December 8 nobody had filed an issue on `samthropic/BASKD`: F1 to F3 came
+from the course staff's reply to our launch post and from our own check of the launch path as a
+new user. F4 to F9 are the six points of the first outside review, Team 4's
+([#116](https://github.com/samthropic/BASKD/issues/116)), filed after their tester ran the
+whole loop in a testing swap. Each one is tracked as a `launch-feedback` issue.
 
 | # | Feedback | Source | Disposition |
 | --- | --- | --- | --- |
 | [F1 (#111)](https://github.com/samthropic/BASKD/issues/111) | Installing from the getting-started page failed: the README's download links pointed at the `v0.5.1` release, which was still a draft, so every link returned 404, and "latest release" still served `v0.4.0` | Our own new-user check, Dec 8 | **Fixed** Dec 8: `v0.5.1` published and now "latest". The coordinator verified it on macOS before publishing; Bryant verified it independently the same day on Linux ARM64 with the wheel ([comment](https://github.com/samthropic/BASKD/issues/111#issuecomment-7528872590)) |
 | [F2 (#112)](https://github.com/samthropic/BASKD/issues/112) | Anyone outside our list of Google test users could sign in but not connect Google Calendar: Google showed "Access blocked: Prepd has not completed the Google verification process", because our Google app is in Testing mode | Our own new-user check, Dec 8; confirmed the same day by Team 4's tester, who signed in and was then blocked at `prepd connect google`. Team 5 avoided it by adding every course member's NYU address to their list (`#general`, Dec 6) | **Worked around, not fixed.** Our Dec 8 attempt to publish the app did not go through: Google requires a home page, a privacy policy and an authorized domain on the Branding page first, and we have none yet. Until then we add testers on request (Team 4's tester, Dec 8; 11 of the 100-user cap) |
 | [F3 (#113)](https://github.com/samthropic/BASKD/issues/113) | "Very nice work Team 7! I'm a big fan of CLI tools and yours looks very functional." The TA suggested a CLI framework (Typer) and design ideas from terminaltrove.com | Hari Varsha (TA), `#general` thread on our launch post, Dec 3 | **Declined for this release, with a reason:** `prepd` ships as a single executable whose only third-party dependency is `keyring` (`AGENTS.md` §6), and Typer would add Click and Rich to every download. We kept the standard library's `argparse` and took the design point instead: every command already prints what to do next on each documented error |
+| [F4 (#116)](https://github.com/samthropic/BASKD/issues/116) | macOS refused to start the downloaded `prepd` even after the checksum passed; asked for a Homebrew tap or Scoop bucket | Team 4 (Tyler Arciniaga), Dec 8 | **Documented, signing declined for now.** The README already gives the `xattr` command and the System Settings route, and the wheel (`uv tool install`, `pipx install`) avoids Gatekeeper entirely. Signing and notarizing needs a paid Apple Developer ID; a Homebrew tap that installs the wheel would be the cheaper fix if the project continues after the course |
+| [F5 (#116)](https://github.com/samthropic/BASKD/issues/116) | `prepd login` sat with no output after a quiet spell; running `prepd version` first made it work | Team 4 (Tyler Arciniaga), Dec 8 | **Fixed** in [#117](https://github.com/samthropic/BASKD/pull/117): `login` now says it is contacting the service and that waking it can take up to a minute (it scales to zero) |
+| [F6 (#116)](https://github.com/samthropic/BASKD/issues/116) | The README is long; a separate Getting Started page would help | Team 4 (Tyler Arciniaga), Dec 8 | **Planned.** The README carries the install, the agent guide and the API reference for three audiences. Moving the user path into its own page is the next docs change; until then, "Install prepd" is the first section |
+| [F7 (#116)](https://github.com/samthropic/BASKD/issues/116) | "What's on my calendar tomorrow" offered a follow-up, but printed no `--conversation` line, so the next ask lost the context | Team 4 (Tyler Arciniaga), Dec 8 | **Fixed** in [#117](https://github.com/samthropic/BASKD/pull/117): the reply line now follows every answer, not only a question |
+| [F8 (#116)](https://github.com/samthropic/BASKD/issues/116) | Ctrl+C printed a raw traceback ending in `[PYI-30009:ERROR]` | Team 4 (Tyler Arciniaga), Dec 8 | **Fixed** in [#117](https://github.com/samthropic/BASKD/pull/117): `prepd: stopped.` and exit code 130 |
+| [F9 (#116)](https://github.com/samthropic/BASKD/issues/116) | Dropbox agendas are named `<event id>.md`; a name from the meeting title would be easier to find | Team 4 (Tyler Arciniaga), Dec 8 | **Declined, with a reason:** the event id is what makes a retry find the same agenda instead of writing a second one, and titles change and repeat. The prep card's title names the meeting and carries the event id, so the agenda can be found from the card |
 
 ## 3. Fixes
 
@@ -41,6 +49,7 @@ user on December 8. Each one is tracked as a `launch-feedback` issue.
 | --- | --- |
 | F1: release published, README links resolve | Every README download link resolves without signing in, `releases/latest` points at `v0.5.1`, and a fresh `curl -LO` of `prepd-0.5.1-macos-arm64` + `SHA256SUMS` passes the checksum ([#111](https://github.com/samthropic/BASKD/issues/111), [release notes](https://github.com/samthropic/BASKD/releases/tag/v0.5.1)) |
 | F2: outside users can connect Google Calendar | Team 4's tester signed in on Dec 8 (our first sign-in from outside the team), was blocked at the Calendar connection, and was then added as a test user. Publishing the app stays open |
+| F5, F7, F8: `prepd login` announces the wait, every answer says how to follow up, Ctrl+C exits cleanly | One test per behaviour in [#117](https://github.com/samthropic/BASKD/pull/117), each failing without the change; `make check` green. Users get them with the next `prepd` release (`v0.5.2`); `v0.5.1` still behaves the old way |
 
 ## 4. Traction report
 
@@ -108,7 +117,10 @@ the first outside run of the product's core loop.
 Almost nothing, and that is the finding. The one outside reviewer judged the product by the
 CLI's look and feel, not by the meeting it prepared (F3). And the two most important problems
 (F1, F2) were not reported by anyone: users who hit a 404 or a Google "access blocked" page
-did not file an issue, they just left. Silence was the signal, and we were not watching it.
+did not file an issue, they just left. Silence was the signal, and we were not watching it. The one
+outside user who did get in treated `prepd` as a conversation: they answered the agent's offer
+with a fresh `prepd ask`, expecting it to remember, and lost the context (F7). We had designed
+follow-ups around the agent asking a question, not around the user taking it up on an offer.
 
 ### What would we change about how we planned the work?
 
