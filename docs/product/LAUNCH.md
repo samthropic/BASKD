@@ -31,7 +31,7 @@ user on December 8. Each one is tracked as a `launch-feedback` issue.
 
 | # | Feedback | Source | Disposition |
 | --- | --- | --- | --- |
-| [F1 (#111)](https://github.com/samthropic/BASKD/issues/111) | Installing from the getting-started page failed: the README's download links pointed at the `v0.5.1` release, which was still a draft, so every link returned 404, and "latest release" still served `v0.4.0` | Our own new-user check, Dec 8 | **Fixed** Dec 8: `v0.5.1` published and now "latest". The coordinator verified it on macOS before publishing; an independent teammate check is still pending (§5, postmortem) |
+| [F1 (#111)](https://github.com/samthropic/BASKD/issues/111) | Installing from the getting-started page failed: the README's download links pointed at the `v0.5.1` release, which was still a draft, so every link returned 404, and "latest release" still served `v0.4.0` | Our own new-user check, Dec 8 | **Fixed** Dec 8: `v0.5.1` published and now "latest". The coordinator verified it on macOS before publishing; Bryant verified it independently the same day on Linux ARM64 with the wheel ([comment](https://github.com/samthropic/BASKD/issues/111#issuecomment-7528872590)) |
 | [F2 (#112)](https://github.com/samthropic/BASKD/issues/112) | Sign-in failed for anyone outside our list of 10 Google test users, because the Google sign-in app is in Testing mode | Our own new-user check, Dec 8. Team 5 avoided it by adding every course member's NYU address to their list (`#general`, Dec 6) | **Fixed** Dec 8: the Google sign-in app is published (unverified, so Google shows a warning screen and caps it at 100 users) |
 | [F3 (#113)](https://github.com/samthropic/BASKD/issues/113) | "Very nice work Team 7! I'm a big fan of CLI tools and yours looks very functional." The TA suggested a CLI framework (Typer) and design ideas from terminaltrove.com | Hari Varsha (TA), `#general` thread on our launch post, Dec 3 | **Declined for this release, with a reason:** `prepd` ships as a single executable whose only third-party dependency is `keyring` (`AGENTS.md` §6), and Typer would add Click and Rich to every download. We kept the standard library's `argparse` and took the design point instead: every command already prints what to do next on each documented error |
 
@@ -150,7 +150,7 @@ did not file an issue, they just left. Silence was the signal, and we were not w
 
   | Action | Owner | Status |
   | --- | --- | --- |
-  | Publish the release so the README's links work (F1) | Arda (coordinator), a second teammate (verifier) | Done Dec 8; teammate check pending |
+  | Publish the release so the README's links work (F1) | Arda (coordinator), a second teammate (verifier) | Done Dec 8; teammate check done the same day (Bryant, Linux ARM64 wheel; the Windows and Linux x86-64 executables not run by a person) |
   | Open Google sign-in beyond the test-user list (F2) | Arda | Done Dec 8 (app published); sign-in by a non-test user pending |
   | README links point at "latest release" files only after that release is published (change the release PR checklist in `AGENTS.md` §5) | Arda | Planned |
   | Add a "no agent requests in 24 h" alert next to the error alerts in `infra/observability.tf` | Arda | Planned |
