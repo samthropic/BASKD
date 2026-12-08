@@ -18,9 +18,9 @@ Handout §6.3: two other teams' products, tried as a user, issues labelled `laun
 
 | Product | Tried by | Issues filed |
 | --- | --- | --- |
-| Team 5, Kickoff | TODO(Sam) | TODO: links |
-| Team 4 | TODO(Bryant) | TODO: links |
-| Team 2 | TODO(Karthik) | TODO: links |
+| Team 5, Kickoff | TODO | TODO: links |
+| Team 4 | TODO | TODO: links |
+| Team 2 | TODO | TODO: links |
 
 ## 2. Feedback we received, and what we did with it
 
@@ -149,7 +149,7 @@ did not file an issue, they just left. Silence was the signal, and we were not w
 
   | Action | Owner | Status |
   | --- | --- | --- |
-  | Publish the verified release so the README's links work (F1) | Arda (coordinator), Karthik (verifier) | TODO |
+  | Publish the verified release so the README's links work (F1) | Arda (coordinator), a second teammate (verifier) | TODO |
   | Open Google sign-in beyond the test-user list (F2) | Arda | TODO |
   | README links point at "latest release" files only after that release is published (change the release PR checklist in `AGENTS.md` §5) | Arda | Planned |
-  | Add a "no agent requests in 24 h" alert next to the error alerts in `infra/observability.tf` | Karthik | Planned |
+  | Add a "no agent requests in 24 h" alert next to the error alerts in `infra/observability.tf` | Arda | Planned |
