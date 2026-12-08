@@ -74,8 +74,15 @@ Against the success metrics in the brief (§6):
 functional" (Hari Varsha, `#general`, Dec 3, F3). It is praise of the interface's look, not
 evidence that someone got value from a prepared meeting, so we do not count it as traction.
 
-TODO before submission: if users arrive after the fixes in §3, add their sessions here as a
-separate "after the fixes, Dec 8–9" row instead of rewriting the launch-week numbers.
+**After the fixes (Dec 8), kept apart from the launch-week numbers above.** One outside user:
+Team 4's tester, in a testing swap Team 4 asked for in `#general`. Between 4:03 and 4:31 PM ET
+they signed in, were blocked at the Google Calendar connection (F2), and after we added them as
+a test user connected Google Calendar, Dropbox and Trello, asked for a meeting, and approved
+the proposal at 4:20 PM. That is one complete ask → proposal → approval loop by someone outside
+the team, then four more conversations. Their one failed request was `prepd ask --background`,
+which production refuses on purpose with a message to run in the foreground (README: "once
+enabled on the service"). Counted from the agent's request logs. One tester is not traction, but it is
+the first outside run of the product's core loop.
 
 ## 5. Retrospective
 
