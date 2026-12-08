@@ -32,7 +32,7 @@ user on December 8. Each one is tracked as a `launch-feedback` issue.
 | # | Feedback | Source | Disposition |
 | --- | --- | --- | --- |
 | [F1 (#111)](https://github.com/samthropic/BASKD/issues/111) | Installing from the getting-started page failed: the README's download links pointed at the `v0.5.1` release, which was still a draft, so every link returned 404, and "latest release" still served `v0.4.0` | Our own new-user check, Dec 8 | **Fixed** Dec 8: `v0.5.1` published and now "latest". The coordinator verified it on macOS before publishing; Bryant verified it independently the same day on Linux ARM64 with the wheel ([comment](https://github.com/samthropic/BASKD/issues/111#issuecomment-7528872590)) |
-| [F2 (#112)](https://github.com/samthropic/BASKD/issues/112) | Sign-in failed for anyone outside our list of 10 Google test users, because the Google sign-in app is in Testing mode | Our own new-user check, Dec 8. Team 5 avoided it by adding every course member's NYU address to their list (`#general`, Dec 6) | **Fixed** Dec 8: the Google sign-in app is published (unverified, so Google shows a warning screen and caps it at 100 users) |
+| [F2 (#112)](https://github.com/samthropic/BASKD/issues/112) | Anyone outside our list of Google test users could sign in but not connect Google Calendar: Google showed "Access blocked: Prepd has not completed the Google verification process", because our Google app is in Testing mode | Our own new-user check, Dec 8; confirmed the same day by Team 4's tester, who signed in and was then blocked at `prepd connect google`. Team 5 avoided it by adding every course member's NYU address to their list (`#general`, Dec 6) | **Worked around, not fixed.** Our Dec 8 attempt to publish the app did not go through: Google requires a home page, a privacy policy and an authorized domain on the Branding page first, and we have none yet. Until then we add testers on request (Team 4's tester, Dec 8; 11 of the 100-user cap) |
 | [F3 (#113)](https://github.com/samthropic/BASKD/issues/113) | "Very nice work Team 7! I'm a big fan of CLI tools and yours looks very functional." The TA suggested a CLI framework (Typer) and design ideas from terminaltrove.com | Hari Varsha (TA), `#general` thread on our launch post, Dec 3 | **Declined for this release, with a reason:** `prepd` ships as a single executable whose only third-party dependency is `keyring` (`AGENTS.md` §6), and Typer would add Click and Rich to every download. We kept the standard library's `argparse` and took the design point instead: every command already prints what to do next on each documented error |
 
 ## 3. Fixes
@@ -40,7 +40,7 @@ user on December 8. Each one is tracked as a `launch-feedback` issue.
 | Fix | Verified by |
 | --- | --- |
 | F1: release published, README links resolve | Every README download link resolves without signing in, `releases/latest` points at `v0.5.1`, and a fresh `curl -LO` of `prepd-0.5.1-macos-arm64` + `SHA256SUMS` passes the checksum ([#111](https://github.com/samthropic/BASKD/issues/111), [release notes](https://github.com/samthropic/BASKD/releases/tag/v0.5.1)) |
-| F2: sign-in opened to users outside the team | TODO: one sign-in by a user who was not on the test-user list |
+| F2: outside users can connect Google Calendar | Team 4's tester signed in on Dec 8 (our first sign-in from outside the team), was blocked at the Calendar connection, and was then added as a test user. Publishing the app stays open |
 
 ## 4. Traction report
 
@@ -125,8 +125,8 @@ did not file an issue, they just left. Silence was the signal, and we were not w
 ### Blameless postmortem: Prepd could not be installed or signed into during launch week
 
 - **Impact.** From Dec 3 to Dec 8, a new user following our getting-started page could not
-  install `prepd` (404 on every download link), and could not sign in unless their Google
-  address was one of our 10 test users. No user outside the team completed, or as far as the
+  install `prepd` (404 on every download link), and could not connect Google Calendar unless
+  their Google address was one of our 10 test users. No user outside the team completed, or as far as the
   logs show even started, a session. Course staff and other teams who tried would have hit a
   dead end.
 - **Timeline (ET).**
@@ -151,6 +151,6 @@ did not file an issue, they just left. Silence was the signal, and we were not w
   | Action | Owner | Status |
   | --- | --- | --- |
   | Publish the release so the README's links work (F1) | Arda (coordinator), a second teammate (verifier) | Done Dec 8; teammate check done the same day (Bryant, Linux ARM64 wheel; the Windows and Linux x86-64 executables not run by a person) |
-  | Open Google sign-in beyond the test-user list (F2) | Arda | Done Dec 8 (app published); sign-in by a non-test user pending |
+  | Open Google Calendar access beyond the test-user list (F2): add a home page and privacy policy, authorize and verify the domain, then publish the app | Arda | Open. Publishing failed on Dec 8 for lack of those pages; testers are added on request meanwhile |
   | README links point at "latest release" files only after that release is published (change the release PR checklist in `AGENTS.md` §5) | Arda | Planned |
   | Add a "no agent requests in 24 h" alert next to the error alerts in `infra/observability.tf` | Arda | Planned |
