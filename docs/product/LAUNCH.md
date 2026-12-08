@@ -18,9 +18,9 @@ Handout §6.3: two other teams' products, tried as a user, issues labelled `laun
 
 | Product | Tried by | Issues filed |
 | --- | --- | --- |
-| Team 5, Kickoff | TODO | TODO: links |
+| Team 5, Kickoff | Arda (Dec 8) | [OSPSD-Team-5#83](https://github.com/OSPSD-Team-5/OSPSD-Team-5/issues/83): signed-in drafting loops on "Agent needs one quick detail"; demo workspace praised |
 | Team 4 | TODO | TODO: links |
-| Team 2 | TODO | TODO: links |
+| Team 2, Kickoff Handoff | TODO | TODO: links |
 
 ## 2. Feedback we received, and what we did with it
 
