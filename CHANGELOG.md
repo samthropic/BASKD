@@ -6,6 +6,12 @@ Release notes on GitHub are built from the matching section here.
 
 ## [Unreleased]
 
+### Added
+
+- `docs/product/LAUNCH.md`: the HW3 Milestone 3 launch-week report: feedback given and
+  received with dispositions (#111, #112, #113), traction against the brief's success
+  metrics, the retrospective and a blameless postmortem of the launch-path outage.
+
 ## [0.5.1] - 2026-12-03
 
 Prepd can be installed without building from source (#108). Each release now carries the
