@@ -12,6 +12,15 @@ Release notes on GitHub are built from the matching section here.
   received with dispositions (#111, #112, #113), traction against the brief's success
   metrics, the retrospective and a blameless postmortem of the launch-path outage.
 
+### Changed
+
+- `prepd`, from Team 4's launch feedback (#116):
+  - `prepd ask` prints the `Reply with: ... --conversation <id>` line after every answer, not
+    only after a question. An answer that offered more lost its context on the next ask.
+  - `prepd login` says it is contacting the service before the first request. The service
+    scales to zero, and a silent wait of up to a minute looked like a hang.
+  - Ctrl+C prints `prepd: stopped.` and exits with `130` instead of a Python traceback.
+
 ## [0.5.1] - 2026-12-03
 
 Prepd can be installed without building from source (#108). Each release now carries the

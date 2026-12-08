@@ -277,6 +277,22 @@ class TestAsk:
         assert "  3. issues  create issue  'Prep: ...'" in out
         assert "Approve: prepd approve p1   Reject: prepd reject p1" in out
 
+    def test_an_answer_says_how_to_follow_up(self) -> None:
+        # An answer may end by offering more; the id keeps that context (#116).
+        fake = FakeTransport([(200, reply("answered"))])
+        _, out, _ = run(["ask", "What is on tomorrow?", "--conversation", "c1"], fake)
+        assert 'Reply with: prepd ask "..." --conversation c1' in out
+
+    def test_ctrl_c_stops_without_a_traceback(self) -> None:
+        class Interrupted:
+            def send(self, *_: Any) -> tuple[int, dict[str, Any]]:
+                raise KeyboardInterrupt
+
+        code, out, err = run(["ask", "hi", "--conversation", "c1"], Interrupted())
+        assert code == 130
+        assert err.strip() == "prepd: stopped."
+        assert "Traceback" not in out + err
+
     def test_stopped_says_nothing_changed(self) -> None:
         fake = FakeTransport([(200, reply("stopped", tool_calls=[], message=""))])
         _, out, _ = run(["ask", "x", "--conversation", "c1"], fake)

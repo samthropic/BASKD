@@ -144,7 +144,7 @@ it over; a change whose result became unknown is reported, never sent twice.
 | `PREPD_API_TOKEN` | `--api-token` | none; a bearer token for a private API (`gcloud auth print-identity-token`) |
 
 Exit codes: `0` done, `1` the service reported an error (for `prepd status`: also a task that
-failed or was cancelled), `2` usage error, `3` a service could not be reached.
+failed or was cancelled), `2` usage error, `3` a service could not be reached, `130` stopped with Ctrl+C.
 
 ## Tests and builds
 
