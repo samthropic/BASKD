@@ -29,7 +29,8 @@ Until the evening of December 8 nobody had filed an issue on `samthropic/BASKD`:
 from the course staff's reply to our launch post and from our own check of the launch path as a
 new user. F4 to F9 are the six points of the first outside review, Team 4's
 ([#116](https://github.com/samthropic/BASKD/issues/116)), filed after their tester ran the
-whole loop in a testing swap. Each one is tracked as a `launch-feedback` issue.
+whole loop in a testing swap. F10 came from Team 5 on December 9, after the launch week
+closed. Each one is tracked as a `launch-feedback` issue.
 
 | # | Feedback | Source | Disposition |
 | --- | --- | --- | --- |
@@ -42,6 +43,7 @@ whole loop in a testing swap. Each one is tracked as a `launch-feedback` issue.
 | [F7 (#116)](https://github.com/samthropic/BASKD/issues/116) | "What's on my calendar tomorrow" offered a follow-up, but printed no `--conversation` line, so the next ask lost the context | Team 4 (Tyler Arciniaga), Dec 8 | **Fixed** in [#117](https://github.com/samthropic/BASKD/pull/117): the reply line now follows every answer, not only a question |
 | [F8 (#116)](https://github.com/samthropic/BASKD/issues/116) | Ctrl+C printed a raw traceback ending in `[PYI-30009:ERROR]` | Team 4 (Tyler Arciniaga), Dec 8 | **Fixed** in [#117](https://github.com/samthropic/BASKD/pull/117): `prepd: stopped.` and exit code 130 |
 | [F9 (#116)](https://github.com/samthropic/BASKD/issues/116) | Dropbox agendas are named `<event id>.md`; a name from the meeting title would be easier to find | Team 4 (Tyler Arciniaga), Dec 8 | **Declined, with a reason:** the event id is what makes a retry find the same agenda instead of writing a second one, and titles change and repeat. The prep card's title names the meeting and carries the event id, so the agenda can be found from the card |
+| [F10 (#118)](https://github.com/samthropic/BASKD/issues/118) | On Windows 11 with `prepd-0.5.1-windows-x86_64.exe`, `prepd connect trello` answered "That is not a Trello token" to every freshly issued token; Google and Dropbox connected. The tester suspected a mismatched Trello key | Team 5 (Niriti Pahadi), Dec 9 | **Planned, not in the submitted release.** That message comes from the service's format check, which runs before Trello is contacted, so the key is not the cause, and two macOS users connected Trello against the same service. What reached the service was the token plus something else: most likely the literal `^V` that Ctrl+V sends at the hidden prompt in the classic PowerShell console, or a byte-order mark from the pipe. Not reproduced, because nobody on the team had a Windows machine. Workaround (right-click to paste, or Windows Terminal) and the planned client fix are in [our reply](https://github.com/samthropic/BASKD/issues/118#issuecomment-7709255326). Decided by Arda |
 
 ## 3. Fixes
 
